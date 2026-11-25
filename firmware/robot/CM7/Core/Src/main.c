@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "com.h"
+#include "common.h"
 #include "imu.h"
 #include "imu.pb.h"
 #include "kicker.h"
@@ -29,12 +30,14 @@
 #include "motor.h"
 #include "nav.h"
 #include "pos_follow.h"
-#include "common.h"
 #include "state_estimator.h"
+#include "stm32h7xx_hal_crc.h"
 #include "stm32h7xx_hal_gpio.h"
 #include "stm32h7xx_it.h"
-#include "ui.h"
 #include "telem.h"
+#include "ui.h"
+#include <stdbool.h>
+#include <stdint.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -55,6 +58,8 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+
+CRC_HandleTypeDef hcrc;
 
 I2C_HandleTypeDef hi2c4;
 
@@ -103,6 +108,7 @@ static void MX_TIM5_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_TIM7_Init(void);
 static void MX_SPI6_Init(void);
+static void MX_CRC_Init(void);
 /* USER CODE BEGIN PFP */
 
 static void I2C4_Init(void);
@@ -220,6 +226,7 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM7_Init();
   MX_SPI6_Init();
+  MX_CRC_Init();
   /* USER CODE BEGIN 2 */
 
     // Initialise modules
@@ -230,6 +237,21 @@ int main(void)
     } else {
         LOG_INFO("ID is %i (serial %li %li %li)\r\n", COM_Get_ID(), HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2());
     }
+
+    HAL_CRC_Init(&hcrc);
+
+    while (true) {
+        uint8_t message[] = {0x01, 0x02, 0x03, 0x04};
+
+        uint32_t crc = HAL_CRC_Calculate(&hcrc, (uint32_t*)message, sizeof(message));
+        LOG_INFO("CRC 4: %x \r\n", crc);
+        uint8_t single[] = {0x05};
+        crc = HAL_CRC_Accumulate(&hcrc, (uint32_t*)single, sizeof(single));
+        LOG_INFO("CRC 5: %x \r\n", crc);
+
+        HAL_Delay(1000);
+    }
+
     POS_Init();
     NAV_Init(&htim7, &htim1, &htim15);
     HAL_TIM_Base_Start_IT(&htim4);
@@ -245,11 +267,9 @@ int main(void)
     const int DISCHARGE_AMNT = 10;
     COMMON_buzzer_warning_with_delay();
 
-    for (int i = 0; i < DISCHARGE_AMNT; i++)
-    {
-        if (i % 20 == 0)
-        {
-            LOG_INFO("Discharging %d of %d\r\n",i, DISCHARGE_AMNT - 1);
+    for (int i = 0; i < DISCHARGE_AMNT; i++) {
+        if (i % 20 == 0) {
+            LOG_INFO("Discharging %d of %d\r\n", i, DISCHARGE_AMNT - 1);
         }
 
         KICKER_KickSafe();
@@ -261,7 +281,7 @@ int main(void)
 
     COM_Init(&hspi1, &NRF_AVAILABLE);
 
-    if(NRF_AVAILABLE){
+    if (NRF_AVAILABLE) {
         HAL_GPIO_WritePin(LED_GREEN_GPIO_Port, LED_GREEN_Pin, GPIO_PIN_SET);
     }
 
@@ -290,11 +310,6 @@ int main(void)
         // }
 
     /* USER CODE END WHILE */
-
-    // NAV_wheelToBody(out);
-    // LOG_INFO("x: %f y: %f angle: %f\r\n", STATE_get_posx(), STATE_get_posy(), STATE_get_robot_angle());
-    // LOG_INFO("x: %f y: %f angle: %f\r\n", out[0], out[1], out[2]);
-    // LOG_INFO("x: %f y: %f angle: %f\r\n", out[0], out[1], out[2]);
 
     /* USER CODE BEGIN 3 */
     }
@@ -358,6 +373,37 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief CRC Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_CRC_Init(void)
+{
+
+  /* USER CODE BEGIN CRC_Init 0 */
+
+  /* USER CODE END CRC_Init 0 */
+
+  /* USER CODE BEGIN CRC_Init 1 */
+
+  /* USER CODE END CRC_Init 1 */
+  hcrc.Instance = CRC;
+  hcrc.Init.DefaultPolynomialUse = DEFAULT_POLYNOMIAL_ENABLE;
+  hcrc.Init.DefaultInitValueUse = DEFAULT_INIT_VALUE_ENABLE;
+  hcrc.Init.InputDataInversionMode = CRC_INPUTDATA_INVERSION_BYTE;
+  hcrc.Init.OutputDataInversionMode = CRC_OUTPUTDATA_INVERSION_ENABLE;
+  hcrc.InputDataFormat = CRC_INPUTDATA_FORMAT_BYTES;
+  if (HAL_CRC_Init(&hcrc) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN CRC_Init 2 */
+
+  /* USER CODE END CRC_Init 2 */
+
 }
 
 /**
