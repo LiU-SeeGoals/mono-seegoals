@@ -65,7 +65,7 @@ CommandInfo kicker_commands[8] = {
     {'S', "traigt kick"},
     {'C', "hipper kick"},
     {'D', "ischarge"},
-    {'I', "nputted speed kick"},
+    {'I', "R sensor break kick"},
     {'P', "rint vars"},
     {'E', "dit vars"},
 };
@@ -344,17 +344,20 @@ void parse_key()
         case 'D':
             LOG_UI("Discharging\r\n");
             KICKER_SetKickerMode(NONE);
-            KICKER_KickStart(KICKER_SPEED_DEFAULT);
+            KICKER_SetSpeedTarget(0.0f);
+            KICKER_KickStartSpeed();
             break;
         case 'S':
             LOG_UI("Straight kicking\r\n");
             KICKER_SetKickerMode(KICKER_STRAIGHT);
-            KICKER_KickStart(KICKER_SPEED_DEFAULT);
+            KICKER_SetSpeedTarget(4.0f);
+            KICKER_KickStartSpeed();
             break;
         case 'C':
             LOG_UI("Chipper kicking\r\n");
             KICKER_SetKickerMode(KICKER_CHIPPER);
-            KICKER_KickStart(KICKER_SPEED_DEFAULT);
+            KICKER_SetSpeedTarget(6.0f);
+            KICKER_KickStartSpeed();
             break;
         case 'I': ;
             KICKER_Settings *set = KICKER_GetSettings();
