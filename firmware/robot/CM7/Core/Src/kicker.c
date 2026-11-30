@@ -195,50 +195,6 @@ void KICKER_ChargeStopForced(int status)
     charging = false;
 }
 
-void KICKER_KickStart(KickerSpeed kickspeed)
-{
-    if (!charged)
-    {
-        LOG_DEBUG("Not yet fully charged\r\n");
-        return;
-    }
-
-    if (charging)
-    {
-        LOG_DEBUG("Currently charging\r\n");
-    }
-
-    if (kicking)
-    {
-        LOG_DEBUG("Already kicking\r\n");
-        return;
-    }
-
-    kicking = true;
-
-    LOG_INFO("Kicking start\r\n");
-    int discharge_length = get_discharge_us(kickspeed);
-    
-    // Kicks on low
-    if (kickerMode == KICKER_STRAIGHT)
-    {
-        HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_RESET);
-    }
-    else if (kickerMode == KICKER_CHIPPER)
-    {
-        HAL_GPIO_WritePin(KICKER_DISCHARGE1_GPIO_Port, KICKER_DISCHARGE1_Pin, GPIO_PIN_RESET);
-    }
-
-
-    __HAL_TIM_SET_AUTORELOAD(htim_kicker_kick, discharge_length);
-    __HAL_TIM_SET_COUNTER(htim_kicker_kick, 0);
-    htim_kicker_kick->Instance->EGR = TIM_EGR_UG;
-    __HAL_TIM_CLEAR_FLAG(htim_kicker_kick, TIM_FLAG_UPDATE);
-
-    HAL_TIM_Base_Start_IT(htim_kicker_kick);
-
-}
-
 void KICKER_KickStartSpeed()
 {
     if (!charged)
@@ -266,7 +222,6 @@ void KICKER_KickStartSpeed()
     if (kickerMode != KICKER_STRAIGHT)
     {
         LOG_ERROR("Speed lookup is only calibrated for straight kicks\r\n");
-        return;
     }
     kick_on_IR_break = false;
 

@@ -50,12 +50,6 @@ void KICKER_ChargeStop();
  */
 void KICKER_ChargeStopForced(int status);
 
-
-/**
- * @brief Kicks at the selected power instantly 
- */
-// void KICKER_KickStart(KickerSpeed kickspeed);
-
 /*
  * @brief Kicks at the speed set before
  */
