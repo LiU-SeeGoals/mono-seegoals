@@ -214,31 +214,29 @@ void KICKER_KickStart(KickerSpeed kickspeed)
         return;
     }
 
-    if (kick_on_IR_break && IR_SensorOcluded())
+    kicking = true;
+
+    LOG_INFO("Kicking start\r\n");
+    int discharge_length = get_discharge_us(kickspeed);
+    
+    // Kicks on low
+    if (kickerMode == KICKER_STRAIGHT)
     {
-        kicking = true;
-
-        LOG_INFO("Kicking start\r\n");
-        int discharge_length = get_discharge_us(kickspeed);
-        
-        // Kicks on low
-        if (kickerMode == KICKER_STRAIGHT)
-        {
-            HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_RESET);
-        }
-        else if (kickerMode == KICKER_CHIPPER)
-        {
-            HAL_GPIO_WritePin(KICKER_DISCHARGE1_GPIO_Port, KICKER_DISCHARGE1_Pin, GPIO_PIN_RESET);
-        }
-
-
-        __HAL_TIM_SET_AUTORELOAD(htim_kicker_kick, discharge_length);
-        __HAL_TIM_SET_COUNTER(htim_kicker_kick, 0);
-        htim_kicker_kick->Instance->EGR = TIM_EGR_UG;
-        __HAL_TIM_CLEAR_FLAG(htim_kicker_kick, TIM_FLAG_UPDATE);
-
-        HAL_TIM_Base_Start_IT(htim_kicker_kick);
+        HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_RESET);
     }
+    else if (kickerMode == KICKER_CHIPPER)
+    {
+        HAL_GPIO_WritePin(KICKER_DISCHARGE1_GPIO_Port, KICKER_DISCHARGE1_Pin, GPIO_PIN_RESET);
+    }
+
+
+    __HAL_TIM_SET_AUTORELOAD(htim_kicker_kick, discharge_length);
+    __HAL_TIM_SET_COUNTER(htim_kicker_kick, 0);
+    htim_kicker_kick->Instance->EGR = TIM_EGR_UG;
+    __HAL_TIM_CLEAR_FLAG(htim_kicker_kick, TIM_FLAG_UPDATE);
+
+    HAL_TIM_Base_Start_IT(htim_kicker_kick);
+
 }
 
 void KICKER_KickStartSpeed()
