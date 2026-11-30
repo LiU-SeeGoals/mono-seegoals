@@ -66,8 +66,9 @@ func (s *FreeKick) Update() state_machine.EventName {
 
 	gameEvent := s.gi.Status.GetGameEvent()
 	if !s.kickTaken && gameEvent.BallInPlay {
-		if !gameEvent.RestartKicked {
-			return GAME_RUNNING_DETECTED // timed out
+		// Timed out, or the opponent took the restart: no kicker heading to hold.
+		if !gameEvent.RestartKicked || gameEvent.TeamWithPossession != s.team {
+			return GAME_RUNNING_DETECTED
 		}
 		s.kickTaken = true
 		s.postKickStart = s.gi.Now()

@@ -215,6 +215,8 @@ func movePenaltyGoalieToGoalLine(
 ) {
 	move := activity.NewMoveToPosition(team, goalieID, penaltyGoalieHomePosition(gi, team))
 	move.AvoidGoallines(false)
+	// The keeper must touch the goal line; skip the goal-line safety clearance.
+	move.AllowBehindGoalLine(true)
 	activityHandler.AddActivity(move)
 }
 
