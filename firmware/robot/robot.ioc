@@ -1,15 +1,24 @@
 #MicroXplorer Configuration settings - do not modify
 CAD.formats=[]
 CAD.pinconfig=Dual
+<<<<<<< Updated upstream
 CAD.provider=
 CRC.IPParameters=InputDataInversionMode,OutputDataInversionMode
 CRC.InputDataInversionMode=CRC_INPUTDATA_INVERSION_BYTE
 CRC.OutputDataInversionMode=CRC_OUTPUTDATA_INVERSION_ENABLE
 CortexM4.IPs=CORTEX_M4\:I,DEBUG,FATFS_M4\:I,FREERTOS_M4\:I,IWDG2\:I,OPENAMP_M4\:I,PDM2PCM_M4\:I,PWR,RCC,RESMGR_UTILITY,SYS_M4\:I,USB_DEVICE_M4\:I,USB_HOST_M4\:I,VREFBUF,WWDG2\:I,GPIO,DMA,BDMA,MDMA,NVIC2\:I
 CortexM7.IPs=CORTEX_M7\:I,DEBUG\:I,FATFS_M7\:I,FREERTOS_M7\:I,IWDG1\:I,OPENAMP_M7\:I,PDM2PCM_M7\:I,PWR\:I,RCC\:I,RESMGR_UTILITY\:I,SYS\:I,USB_DEVICE_M7\:I,USB_HOST_M7\:I,VREFBUF\:I,WWDG1\:I,GPIO\:I,DMA\:I,BDMA\:I,MDMA\:I,NVIC1\:I,USART3\:I,ADC3\:I,TIM1\:I,SPI1\:I,TIM15\:I,TIM2\:I,I2C4\:I,TIM4\:I,TIM5\:I,TIM3\:I,TIM7\:I,TIM12\:I,SPI6\:I,CRC\:I
+=======
+CAD.provider=Component Search Engine
+CortexM4.IPs=CORTEX_M4\:I,DEBUG,FATFS_M4\:I,FREERTOS_M4\:I,IWDG2\:I,OPENAMP_M4\:I,PDM2PCM_M4\:I,PWR,RCC,RESMGR_UTILITY,SYS_M4\:I,USB_DEVICE_M4\:I,USB_HOST_M4\:I,VREFBUF,WWDG2\:I,GPIO,DMA,BDMA,MDMA,NVIC2\:I
+CortexM7.IPs=CORTEX_M7\:I,DEBUG\:I,FATFS_M7\:I,FREERTOS_M7\:I,IWDG1\:I,OPENAMP_M7\:I,PDM2PCM_M7\:I,PWR\:I,RCC\:I,RESMGR_UTILITY\:I,SYS\:I,USB_DEVICE_M7\:I,USB_HOST_M7\:I,VREFBUF\:I,WWDG1\:I,GPIO\:I,DMA\:I,BDMA\:I,MDMA\:I,NVIC1\:I,USART3\:I,ADC3\:I,TIM1\:I,SPI1\:I,TIM15\:I,TIM2\:I,I2C4\:I,TIM4\:I,TIM5\:I,TIM3\:I,TIM7\:I,TIM12\:I,SPI6\:I,I2C3\:I
+>>>>>>> Stashed changes
 CortexM7.Pins=PE2,PE6,PC13,PF6,PF7,PF8,PF9,PF10,PC0,PA0,PA1,PA2,PA3,PA4,PB0,PB2,PE7,PE8,PE12,PE15,PB10,PB11,PB12,PB13,PB14,PB15,PD12,PD13,PC6,PA11,PA12,PD1,PD2,PD3,PD4,PD5,PD6,PD7,PB6,PB8,PE0,PE1
 File.Version=6
 GPIO.groupedBy=Group By Peripherals
+I2C3.I2C_Speed_Mode=I2C_Fast
+I2C3.IPParameters=Timing,I2C_Speed_Mode
+I2C3.Timing=0x009034B6
 I2C4.I2C_Speed_Mode=I2C_Fast
 I2C4.IPParameters=Timing,I2C_Speed_Mode
 I2C4.Timing=0x009034B6
@@ -30,7 +39,11 @@ Mcu.IP15=TIM7
 Mcu.IP16=TIM12
 Mcu.IP17=TIM15
 Mcu.IP18=USART3
+<<<<<<< Updated upstream
 Mcu.IP2=CRC
+=======
+Mcu.IP2=I2C3
+>>>>>>> Stashed changes
 Mcu.IP3=I2C4
 Mcu.IP4=NVIC1
 Mcu.IP5=NVIC2
@@ -78,15 +91,16 @@ Mcu.Pin39=PD13
 Mcu.Pin4=PF6
 Mcu.Pin40=PG8
 Mcu.Pin41=PC6
-Mcu.Pin42=PA11
-Mcu.Pin43=PA12
-Mcu.Pin44=PD1
-Mcu.Pin45=PD2
-Mcu.Pin46=PD3
-Mcu.Pin47=PD4
-Mcu.Pin48=PD5
-Mcu.Pin49=PD6
+Mcu.Pin42=PC9
+Mcu.Pin43=PA8
+Mcu.Pin44=PA11
+Mcu.Pin45=PA12
+Mcu.Pin46=PD1
+Mcu.Pin47=PD2
+Mcu.Pin48=PD3
+Mcu.Pin49=PD4
 Mcu.Pin5=PF7
+<<<<<<< Updated upstream
 Mcu.Pin50=PD7
 Mcu.Pin51=PG12
 Mcu.Pin52=PG13
@@ -108,10 +122,38 @@ Mcu.Pin66=VP_TIM5_VS_ClockSourceITR
 Mcu.Pin67=VP_TIM7_VS_ClockSourceINT
 Mcu.Pin68=VP_TIM12_VS_ClockSourceINT
 Mcu.Pin69=VP_TIM12_VS_ClockSourceITR
+=======
+Mcu.Pin50=PD5
+Mcu.Pin51=PD6
+Mcu.Pin52=PD7
+Mcu.Pin53=PG12
+Mcu.Pin54=PG13
+Mcu.Pin55=PB5
+Mcu.Pin56=PB6
+Mcu.Pin57=PB8
+Mcu.Pin58=PE0
+Mcu.Pin59=PE1
+Mcu.Pin6=PF8
+Mcu.Pin60=VP_SYS_VS_Systick
+Mcu.Pin61=VP_SYS_M4_VS_Systick
+Mcu.Pin62=VP_TIM3_VS_ClockSourceINT
+Mcu.Pin63=VP_TIM3_VS_ClockSourceITR
+Mcu.Pin64=VP_TIM4_VS_ClockSourceINT
+Mcu.Pin65=VP_TIM4_VS_ClockSourceITR
+Mcu.Pin66=VP_TIM5_VS_ClockSourceINT
+Mcu.Pin67=VP_TIM5_VS_ClockSourceITR
+Mcu.Pin68=VP_TIM7_VS_ClockSourceINT
+Mcu.Pin69=VP_TIM12_VS_ClockSourceINT
+>>>>>>> Stashed changes
 Mcu.Pin7=PF9
+Mcu.Pin70=VP_TIM12_VS_ClockSourceITR
 Mcu.Pin8=PF10
 Mcu.Pin9=PC0
+<<<<<<< Updated upstream
 Mcu.PinsNb=70
+=======
+Mcu.PinsNb=71
+>>>>>>> Stashed changes
 Mcu.ThirdPartyNb=0
 Mcu.UserConstants=
 Mcu.UserName=STM32H755ZITx
@@ -205,6 +247,12 @@ PA7.GPIOParameters=PinAttribute
 PA7.Mode=Full_Duplex_Slave
 PA7.PinAttribute=CortexM7
 PA7.Signal=SPI6_MOSI
+PA8.GPIOParameters=GPIO_Label,PinAttribute
+PA8.GPIO_Label=ENC_I2C3_SCL
+PA8.Locked=true
+PA8.Mode=I2C
+PA8.PinAttribute=CortexM7
+PA8.Signal=I2C3_SCL
 PB0.ContextOwner=CortexM7
 PB0.GPIOParameters=GPIO_Label,PinAttribute
 PB0.GPIO_Label=LED_GREEN
@@ -292,6 +340,12 @@ PC6.GPIO_Label=NRF_CE
 PC6.Locked=true
 PC6.PinAttribute=CortexM7
 PC6.Signal=GPIO_Output
+PC9.GPIOParameters=GPIO_Label,PinAttribute
+PC9.GPIO_Label=ENC_I2C3_SDA
+PC9.Locked=true
+PC9.Mode=I2C
+PC9.PinAttribute=CortexM7
+PC9.Signal=I2C3_SDA
 PD1.ContextOwner=CortexM7
 PD1.GPIOParameters=GPIO_Label,PinAttribute
 PD1.GPIO_Label=EXT_LED1_RED
@@ -517,7 +571,11 @@ ProjectManager.ToolChainLocation=
 ProjectManager.UAScriptAfterPath=
 ProjectManager.UAScriptBeforePath=
 ProjectManager.UnderRoot=false
+<<<<<<< Updated upstream
 ProjectManager.functionlistsort=1-SystemClock_Config-RCC-false-HAL-false-CortexM7,2-MX_GPIO_Init-GPIO-false-HAL-true-CortexM7,3-MX_USART3_UART_Init-USART3-false-HAL-true-CortexM7,4-MX_TIM1_Init-TIM1-false-HAL-true-CortexM7,5-MX_SPI1_Init-SPI1-false-HAL-true-CortexM7,6-MX_TIM12_Init-TIM12-false-HAL-true-CortexM7,7-MX_TIM15_Init-TIM15-false-HAL-true-CortexM7,8-MX_I2C4_Init-I2C4-false-HAL-true-CortexM7,9-MX_TIM4_Init-TIM4-false-HAL-true-CortexM7,10-MX_TIM5_Init-TIM5-false-HAL-true-CortexM7,11-MX_TIM3_Init-TIM3-false-HAL-true-CortexM7,12-MX_TIM7_Init-TIM7-false-HAL-true-CortexM7,13-MX_SPI6_Init-SPI6-false-HAL-true-CortexM7,14-MX_CRC_Init-CRC-false-HAL-true-CortexM7,0-MX_CORTEX_M7_Init-CORTEX_M7-false-HAL-true-CortexM7,0-MX_CORTEX_M4_Init-CORTEX_M4-false-HAL-true-CortexM4
+=======
+ProjectManager.functionlistsort=1-SystemClock_Config-RCC-false-HAL-false-CortexM7,2-MX_GPIO_Init-GPIO-false-HAL-true-CortexM7,3-MX_USART3_UART_Init-USART3-false-HAL-true-CortexM7,4-MX_TIM1_Init-TIM1-false-HAL-true-CortexM7,5-MX_SPI1_Init-SPI1-false-HAL-true-CortexM7,6-MX_TIM12_Init-TIM12-false-HAL-true-CortexM7,7-MX_TIM15_Init-TIM15-false-HAL-true-CortexM7,8-MX_I2C4_Init-I2C4-false-HAL-true-CortexM7,9-MX_TIM4_Init-TIM4-false-HAL-true-CortexM7,10-MX_TIM5_Init-TIM5-false-HAL-true-CortexM7,11-MX_TIM3_Init-TIM3-false-HAL-true-CortexM7,12-MX_TIM7_Init-TIM7-false-HAL-true-CortexM7,13-MX_SPI6_Init-SPI6-false-HAL-true-CortexM7,14-MX_I2C3_Init-I2C3-false-HAL-true-CortexM7,0-MX_CORTEX_M7_Init-CORTEX_M7-false-HAL-true-CortexM7,0-MX_CORTEX_M4_Init-CORTEX_M4-false-HAL-true-CortexM4
+>>>>>>> Stashed changes
 RCC.ADCFreq_Value=129000000
 RCC.AHB12Freq_Value=200000000
 RCC.AHB4Freq_Value=200000000

@@ -38,6 +38,8 @@
 #include "ui.h"
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "moray.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -239,25 +241,12 @@ int main(void)
     }
 
     HAL_CRC_Init(&hcrc);
-
-    while (true) {
-        uint8_t message[] = {0x01, 0x02, 0x03, 0x04};
-
-        uint32_t crc = HAL_CRC_Calculate(&hcrc, (uint32_t*)message, sizeof(message));
-        LOG_INFO("CRC 4: %x \r\n", crc);
-        uint8_t single[] = {0x05};
-        crc = HAL_CRC_Accumulate(&hcrc, (uint32_t*)single, sizeof(single));
-        LOG_INFO("CRC 5: %x \r\n", crc);
-
-        HAL_Delay(1000);
-    }
-
     POS_Init();
     NAV_Init(&htim7, &htim1, &htim15);
     HAL_TIM_Base_Start_IT(&htim4);
     MOTOR_Init(&htim1);
     // DATA_Init(&hspi6);
-    TELEM_Init(&hspi6);
+    TELEM_Init(&hspi6, &hcrc);
     KICKER_Init(&htim5, &htim3);
     IMU_Init(&hi2c4);
     STATE_Init();
