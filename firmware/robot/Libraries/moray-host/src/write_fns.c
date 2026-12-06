@@ -1,11 +1,11 @@
-#include <stdatomic.h>
 #include <stdio.h>
 
 #include "write_fns.h"
 #include "moray.h"
 
 /* Number of bytes in the block array*/
-#define BLOCK_SIZE 1500
+/* TODO: link this to the other constant */
+#define BLOCK_SIZE 1438
 
 /* The size of a event header
  * 4 bytes - Timestamp
@@ -33,7 +33,7 @@
 typedef struct block {
   uint8_t *array;
   uint32_t cursor;
-  atomic_bool locked;
+  bool locked;
 } block;
 
 /*#### Internal variables ####*/

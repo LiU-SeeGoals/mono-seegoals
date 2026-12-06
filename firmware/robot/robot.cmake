@@ -143,6 +143,7 @@ target_link_libraries(robot_CM7.elf proto_generated nanopb)
 # TODO: I don't know if this is correct, but I currently don't have the energy
 # to do more cmake
 add_subdirectory(robot/Libraries/moray-host moray_host)
+target_compile_options(moray_host PRIVATE ${ROBOT_COMMON_COMPILE_OPTIONS})
 target_link_libraries(robot_CM7.elf moray_host)
 
 # Robot CM4 Target

@@ -9,9 +9,11 @@
 static SPI_HandleTypeDef* spi_handle;
 static CRC_HandleTypeDef* crc_handle;
 
-void TELEM_Init(SPI_HandleTypeDef* hspi, CRC_HandleTypeDef* hcrc) {
+void TELEM_Init(SPI_HandleTypeDef* hspi, CRC_HandleTypeDef* hcrc, uint8_t robot_id) {
     spi_handle = hspi;
     crc_handle = hcrc;
+
+    moray_initialize_radio(robot_id);
 }
 
 /* Provides a hardware accelerated crc32 method */

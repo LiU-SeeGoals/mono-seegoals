@@ -246,7 +246,7 @@ int main(void)
     HAL_TIM_Base_Start_IT(&htim4);
     MOTOR_Init(&htim1);
     // DATA_Init(&hspi6);
-    TELEM_Init(&hspi6, &hcrc);
+    TELEM_Init(&hspi6, &hcrc, COM_Get_ID());
     KICKER_Init(&htim5, &htim3);
     IMU_Init(&hi2c4);
     STATE_Init();

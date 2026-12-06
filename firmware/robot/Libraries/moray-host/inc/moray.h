@@ -65,24 +65,26 @@ extern char __moray_end;
     *(ptr) = (uint16_t)((uintptr_t)(&symbol) - (uintptr_t)(&__moray_start));   \
   } while (0)
 
-/* Note that this macro must be called with a string literal as a field name */
+/* Note that this macro must be called with a string literal as a field name.
+ * Writing the data has to be run inside a critical section so we keep the
+ * correct order of writes in the telem data buffer.
+ */
 #define MORAY_LOG(field_name, value)                                           \
   do {                                                                         \
     uint16_t id;                                                               \
     _MORAY_SYMBOL_INTERN(&id, field_name, _MORAY_TYPE_ID(value));              \
                                                                                \
     uint32_t size = sizeof(value);                                             \
+    moray_disable_interupts();                                                 \
     if (_moray_write_event_header(moray_us_timestamp(), id, size) ==           \
         MORAY_OK) {                                                            \
       _MORAY_WRITE_EVENT(value);                                               \
     }                                                                          \
+    moray_enable_interupts();                                                  \
     printf("Name: %s, ID: %u \n\r", field_name, id);                           \
   } while (0)
 
-
-moray_status moray_proto_initcomms(uint8_t robot_id);
-moray_status moray_proto_field_ids(uint8_t index);
-moray_status moray_handle_message(uint8_t *buf, uint32_t length, moray_message *return_message);
+moray_status moray_initialize_radio(uint8_t robot_id);
 
 uint32_t moray_calc_crc32(uint8_t* buf, size_t len);
 uint32_t moray_us_timestamp();

@@ -25,6 +25,9 @@ uintptr_t get_end_prt() { return (uintptr_t)&__moray_end; }
 /* Buffer for data transmited from the host. */
 static uint8_t tx_buffer[1500];
 
+/* Buffer for data received by the host. */
+static uint8_t rx_buffer[1500];
+
 /* Indicates whether we are currently transmitting something */
 static bool transmitting = false;
 
@@ -61,30 +64,19 @@ moray_status moray_compose_message(uint8_t msg_id, uint8_t* payload, uint16_t pa
     return MORAY_OK;
 }
 
-moray_status moray_proto_initcomms(uint8_t robot_id)
+moray_status moray_proto_initcomms(uint8_t robot_id, uint16_t* size)
 {
-    // If we are already transmitting we don't want to send another message.
-    if (transmitting) {
-        return MORAY_ALREADY_TRANSMITTING;
-    }
-    transmitting = true;
-
     // Payload: | Protocol version (2B) | Robot ID (1B) |
     uint8_t payload[3] = {PROTO_VERSION, robot_id};
 
     moray_compose_message(0x00, payload, 3);
+    *size = FORMAT_OVERHEAD;
 
     return MORAY_OK;
 }
 
 moray_status moray_proto_field_ids(uint8_t index)
 {
-    // If we are already transmitting we don't want to send another message.
-    if (transmitting) {
-        return MORAY_ALREADY_TRANSMITTING;
-    }
-    transmitting = true;
-
     uintptr_t start = get_start_prt();
     uintptr_t end = get_end_prt();
     uint32_t len = (uint32_t)end - start;
@@ -120,6 +112,32 @@ moray_status moray_proto_field_ids(uint8_t index)
     moray_status status = moray_compose_message(0x03, payload_buffer, write_length + 1);
     if (status != MORAY_OK) {
         return status;
+    }
+
+    return MORAY_OK;
+}
+
+moray_status moray_send_field_ids()
+{
+    uintptr_t start = get_start_prt();
+    uintptr_t end = get_end_prt();
+    uint32_t len = (uint32_t)end - start;
+
+    // + 1 - 1 to round up
+    uint32_t n_messages = ((len + (MAX_PAYLOAD_LENGTH - 1 + 1)) / (MAX_PAYLOAD_LENGTH - 1)) + 1;
+
+    uint32_t i;
+    for (i = 0; i < n_messages; i++) {
+        moray_status status = moray_proto_field_ids(i);
+        if (status != MORAY_OK) {
+            return status;
+        }
+
+        // TODO: handle sending the correct length
+        status = moray_transmit(tx_buffer, MAX_MESSAGE_LEN);
+        if (status != MORAY_OK) {
+            return status;
+        }
     }
 
     return MORAY_OK;
@@ -181,7 +199,47 @@ moray_status moray_handle_message(uint8_t* buf, uint32_t length, moray_message* 
     return MORAY_OK;
 }
 
-moray_status communicate_with_radio() { return MORAY_OK; }
+moray_status moray_initialize_radio(uint8_t robot_id)
+{
+    // If we are already transmitting we don't want to send another message.
+    if (transmitting) {
+        return MORAY_ALREADY_TRANSMITTING;
+    }
+    transmitting = true;
+
+    uint16_t size;
+    /* Send initcomms */
+    moray_status status = moray_proto_initcomms(robot_id, &size);
+    if (status != MORAY_OK) {
+        return status;
+    }
+
+    status = moray_transmit(tx_buffer, size);
+    if (status != MORAY_OK) {
+        return status;
+    }
+
+    /* Read ack */
+    status = moray_receive(rx_buffer, FORMAT_OVERHEAD + 1);
+    if (status != MORAY_OK) {
+        return status;
+    }
+
+    moray_message message;
+    status = moray_handle_message(rx_buffer, FORMAT_OVERHEAD + 1, &message);
+    if (status != MORAY_OK) {
+        return status;
+    }
+
+    /* Send field identifiers */
+    status = moray_send_field_ids();
+    if (status != MORAY_OK) {
+        return status;
+    }
+
+    transmitting = false;
+    return MORAY_OK;
+}
 
 moray_status moray_print_tx_buffer()
 {
