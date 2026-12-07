@@ -1,9 +1,22 @@
 services:
   ai:
-    network_mode: "host"
+    environment:
+      - ENVIRONMENT=competition
+      - VITE_AI_GAME_VIEWER_SOCKET_ADDR=127.0.0.1
+    network_mode: host
 
   game-viewer:
-    network_mode: "host"
+    environment:
+      - ENVIRONMENT=competition
+      - SSL_VISION_MULTICAST_PORT=${SSL_VISION_REAL_MAIN_PORT}
+    command: bash -c "cd /var/GameViewer && pnpm install && pnpm run dev"
+    network_mode: host
+
+  ssl-vision-client:
+    command:
+      - "-visionAddress"
+      - "${SSL_VISION_MULTICAST_ADDR}:${SSL_VISION_REAL_MAIN_PORT}"
+    network_mode: host
 
   ssl-game-controller:
     profiles:
@@ -13,6 +26,6 @@ services:
     profiles:
       - donotstart
 
-  vision:
+  tiger-auto-referee:
     profiles:
       - donotstart

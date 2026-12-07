@@ -14,7 +14,9 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 env_path = os.path.join(script_dir, "..", "..", "environment.ini")
 docker_dir = os.path.join(script_dir, "..", "..", "docker")
 software_dir = os.path.join(script_dir, "..", "..", "software")
-ssl_vision_dir = os.path.join(software_dir, "ssl-vision")
+sumatra_repo = "https://github.com/TIGERs-Mannheim/Sumatra.git"
+vision_processor_dir = os.path.abspath(os.path.join(software_dir, "ssl-vision-processor"))
+vision_processor_unit = "seegoals-vision-processor.service"
 
 def read_env_ini():
     env_vars = {}
@@ -26,8 +28,32 @@ def read_env_ini():
                 env_vars[key.strip()] = value.strip().strip('"').strip("'")
     return env_vars
 
-# Enable x forwarding for docker containers
-os.system("xhost +")
+def ensure_sumatra_checkout():
+    configured_dir = os.environ.get("SUMATRA_DIR")
+    if configured_dir:
+        sumatra_dir = configured_dir
+        if not os.path.isabs(sumatra_dir):
+            sumatra_dir = os.path.join(docker_dir, sumatra_dir)
+    else:
+        sumatra_dir = os.path.join(docker_dir, "../../Sumatra")
+
+    sumatra_dir = os.path.abspath(sumatra_dir)
+    if os.path.isdir(os.path.join(sumatra_dir, ".git")):
+        return
+
+    if os.path.exists(sumatra_dir):
+        print(f"Sumatra directory exists but is not a git checkout: {sumatra_dir}")
+        print("Set SUMATRA_DIR to a valid Sumatra checkout and try again.")
+        sys.exit(1)
+
+    print(f"Sumatra checkout not found. Cloning it to {sumatra_dir}...")
+    try:
+        subprocess.run(["git", "clone", sumatra_repo, sumatra_dir], check=True)
+    except subprocess.CalledProcessError:
+        print("Could not clone Sumatra. Check your network connection or set SUMATRA_DIR manually.")
+        sys.exit(1)
+
+
 
 envs = read_env_ini()
 
@@ -37,23 +63,24 @@ VISION_CLIENT = envs.get("DOCKER_NAME_SSL_VISION_CLIENT")
 GC = envs.get("DOCKER_NAME_SSL_GAME_CONTROLLER")
 SIM = envs.get("DOCKER_NAME_SIM")
 AUTOREF = envs.get("DOCKER_NAME_TIGER_AUTOREF")
+TIGER_AI = "tiger-ai"
 VERBOSE = False
 
 flags = {
     "rebuild": ["--rebuild"],
     "no-network": ["--no-network"],
+    "vision-processor": ["--vision-processor"],
     "help": ["-h", "--help"],
     "verbose": ["-v", "--verbose"]
 }
 
-remove_containers = [AI, GW, VISION_CLIENT, GC, SIM, AUTOREF]
+remove_containers = [AI, GW, VISION_CLIENT, GC, SIM, AUTOREF, TIGER_AI]
 project_name = "seegoals"
 
 choices = [
     {
         "choice-text": "Rebuild local images.",
         "pull_images": [],
-        "pre_cmd": [],
         "docker_cmd": [
             "docker", "compose",
             "-f", f"{docker_dir}/docker-compose.yml",
@@ -64,7 +91,6 @@ choices = [
     {
         "choice-text": f"Develop on '{AI}' files, (auto-start '{GW}' program)",
         "pull_images": [],
-        "pre_cmd": [],
         "docker_cmd": [
             "docker", "compose",
             "-f", f"{docker_dir}/docker-compose.yml",
@@ -77,7 +103,6 @@ choices = [
     {
         "choice-text": f"Develop on '{GW}' files (auto-start '{AI}' program).",
         "pull_images": [],
-        "pre_cmd": [],
         "docker_cmd": [
             "docker", "compose",
             "-f", f"{docker_dir}/docker-compose.yml",
@@ -89,7 +114,6 @@ choices = [
     {
         "choice-text": f"Develop on `{AI}` and '{GW}' files (auto-start nothing).",
         "pull_images": [],
-        "pre_cmd": [],
         "docker_cmd": [
             "docker", "compose",
             "-f", f"{docker_dir}/docker-compose.yml",
@@ -98,26 +122,13 @@ choices = [
         "container_to_enter": None
     },
     {
-        "choice-text": f"Fetdatorn configuration",
+        "choice-text": "Fetdatorn configuration (vision processor + autoref)",
+        "vision_processor": True,
         "pull_images": [],
-        "pre_cmd": [ f"{ssl_vision_dir}/start.sh" ],
         "docker_cmd": [
             "docker", "compose",
             "-f", f"{docker_dir}/docker-compose.yml",
             "-f", f"{docker_dir}/docker-compose.fetdatorn.yml",
-            "-p", project_name, "up", "-d"
-        ],
-        "container_to_enter": AI
-    },
-    {
-        "choice-text": f"Fetdatorn configuration (+ autoref)",
-        "pull_images": [],
-        "pre_cmd": [ f"{ssl_vision_dir}/start.sh" ],
-        "docker_cmd": [
-            "docker", "compose",
-            "-f", f"{docker_dir}/docker-compose.yml",
-            "-f", f"{docker_dir}/docker-compose.fetdatorn.yml",
-            "-f", f"{docker_dir}/docker-compose.autoref.yml",
             "-p", project_name, "up", "-d"
         ],
         "container_to_enter": AI
@@ -125,7 +136,6 @@ choices = [
     {
         "choice-text": "Start for competition.",
         "pull_images": [],
-        "pre_cmd": [],
         "docker_cmd": [
             "docker", "compose",
             "-f", f"{docker_dir}/docker-compose.yml",
@@ -137,7 +147,6 @@ choices = [
     {
         "choice-text": f"Develop on '{GW}' files, enter on startup.",
         "pull_images": [],
-        "pre_cmd": [],
         "docker_cmd": [
             "docker", "compose",
             "-f", f"{docker_dir}/docker-compose.yml",
@@ -145,15 +154,73 @@ choices = [
             "-p", project_name, "up", "-d"
         ],
         "container_to_enter": GW
+    },
+    {
+        "choice-text": f"Run SeeGoals Blue vs TIGERs AI Yellow (enter '{AI}' to run main.go).",
+        "sumatra": True,
+        "pull_images": [],
+        "docker_cmd": [
+            "docker", "compose",
+            "-f", f"{docker_dir}/docker-compose.yml",
+            "-f", f"{docker_dir}/docker-compose.autostart_gameviewer.yml",
+            "-f", f"{docker_dir}/docker-compose.vs-tigers-blue.yml",
+            "-p", project_name, "up", "-d"
+        ],
+        "container_to_enter": AI
+    },
+    {
+        "choice-text": f"Run SeeGoals Yellow vs TIGERs AI Blue (enter '{AI}' to run main.go).",
+        "sumatra": True,
+        "pull_images": [],
+        "docker_cmd": [
+            "docker", "compose",
+            "-f", f"{docker_dir}/docker-compose.yml",
+            "-f", f"{docker_dir}/docker-compose.autostart_gameviewer.yml",
+            "-f", f"{docker_dir}/docker-compose.vs-tigers-yellow.yml",
+            "-p", project_name, "up", "-d"
+        ],
+        "container_to_enter": AI
     }
 ]
+
+
+def check_vision_processor():
+    for command in ("systemd-run", "systemctl"):
+        if shutil.which(command) is None:
+            raise RuntimeError(f"The new vision option requires {command} (systemd user services).")
+    subprocess.run(["systemctl", "--user", "show-environment"],
+                   stdout=subprocess.DEVNULL, check=True)
+    if subprocess.run(["pgrep", "-x", "vision"], stdout=subprocess.DEVNULL).returncode == 0:
+        raise RuntimeError("A legacy ssl-vision process ('vision') is running; stop it first.")
+    subprocess.run([sys.executable, f"{vision_processor_dir}/start.py", "--check"], check=True)
+
+
+def stop_vision_processor():
+    subprocess.run(["systemctl", "--user", "stop", vision_processor_unit],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def start_vision_processor():
+    try:
+        subprocess.run([
+            "systemd-run", "--user", "--collect", f"--unit={vision_processor_unit}",
+            "--property=Type=notify", "--property=TimeoutStartSec=30s",
+            "--property=TimeoutStopSec=10s", f"--working-directory={vision_processor_dir}",
+            "--", sys.executable, "-u", f"{vision_processor_dir}/start.py"
+        ], check=True)
+    except (OSError, subprocess.CalledProcessError, KeyboardInterrupt):
+        stop_vision_processor()
+        print(f"Vision startup failed. Logs: journalctl --user -u {vision_processor_unit} -n 80")
+        raise
+    print(f"Vision logs: journalctl --user -u {vision_processor_unit} -f")
 
 
 def check_submodule_status():
     result = subprocess.run(["git", "submodule", "status"],
                             stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE)
-    return b"^-" not in result.stdout
+    # Uninitialized submodules are listed with a leading "-".
+    return not any(line.startswith(b"-") for line in result.stdout.splitlines())
 
 
 def remove_old_containers():
@@ -169,26 +236,29 @@ def execute_choice(choice, rebuild):
     print(f"Starting: {choices[choice]['choice-text']}")
 
     container_to_enter = None
-    docker_cmd = choices[choice]["docker_cmd"]
-    pre_cmd = choices[choice]["pre_cmd"]
+    docker_cmd = choices[choice]["docker_cmd"].copy()
+    docker_cmd[2:2] = ["--env-file", env_path]
     container_to_enter = choices[choice]["container_to_enter"]
 
-    if rebuild:
+    if rebuild and "up" in docker_cmd:
         docker_cmd += ["--build", "-d", "--force-recreate"]
 
     if network:
         for image in choices[choice]["pull_images"]:
             subprocess.run(["docker", "pull", image])
 
-    if pre_cmd:
-        if VERBOSE:
-            print(f"Pre CMD: {' '.join(pre_cmd)}")
-        subprocess.Popen(pre_cmd)
-
     if VERBOSE:
         print(f"Docker CMD: {' '.join(docker_cmd)}")
 
-    subprocess.run(docker_cmd)
+    use_vision_processor = choices[choice].get("vision_processor", False)
+    if use_vision_processor:
+        start_vision_processor()
+    try:
+        subprocess.run(docker_cmd, check=True)
+    except (OSError, subprocess.CalledProcessError, KeyboardInterrupt):
+        if use_vision_processor:
+            stop_vision_processor()
+        raise
 
     if choices[choice]["container_to_enter"] is not None:
         cmd = [
@@ -203,6 +273,13 @@ if __name__ == "__main__":
     choice = None
     rebuild = False
     network = True
+
+    if any(arg in flags["help"] for arg in sys.argv[1:]):
+        print("Usage: sg-start [CHOICE | --vision-processor] [--rebuild] [--no-network] [--verbose]")
+        print("Without a choice, opens the configuration menu. Stop with sg-kill.")
+        for index, config in enumerate(choices):
+            print(f"{index}. {config['choice-text']}")
+        sys.exit(0)
 
     docker_path = shutil.which("docker")
     if docker_path is None:
@@ -231,6 +308,8 @@ if __name__ == "__main__":
             sys.argv.pop(1)
 
         for arg in sys.argv[1:]:
+            if arg in flags["vision-processor"]:
+                choice = next(i for i, config in enumerate(choices) if config.get("vision_processor"))
             if arg in flags["rebuild"]:
                 print("Rebuilding containers...")
                 rebuild = True
@@ -238,9 +317,6 @@ if __name__ == "__main__":
                 network = False
             if arg in flags["verbose"]:
                 VERBOSE = True
-            elif arg in flags["help"]:
-                print("as if...")
-                sys.exit(0)
 
     # Choose what to do
     if choice is None:
@@ -250,23 +326,43 @@ if __name__ == "__main__":
 
         choice = int(input(f"Enter your choice (0-{len(choices)-1}): "))
 
-    if not (0 <= choice <= len(choices)):
+    if not (0 <= choice < len(choices)):
         print(f"Invalid choice {choice}...")
         sys.exit(1)
+
+    if choices[choice].get("sumatra"):
+        ensure_sumatra_checkout()
+    # Check before sg-kill so missing dependencies leave the existing stack running.
+    if choices[choice].get("vision_processor"):
+        try:
+            check_vision_processor()
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+            print(f"Cannot start the new vision processor: {error}", file=sys.stderr)
+            sys.exit(1)
+
+    # Enable x forwarding for docker containers.
+    os.system("xhost +")
+
 
     # Update submodules
     if check_submodule_status():
         print("All submodules are already initialized.")
     else:
         print("Submodules are not initialized. Initializing now...")
-        subprocess.run(["git", "submodule", "update", "--init", "--recursive", "--no-fetch", "--remote"])
+        subprocess.run(["git", "submodule", "update", "--init", "--recursive"])
         subprocess.run(["git", "status", "--ignore-submodules=all"])
         print("Submodules initialized and updated.")
 
     # Cleanup
     print(f"{CYAN}Killing previous containers...{NC}")
-    subprocess.run([f"{script_dir}/sg-kill"], shell=True)
+    subprocess.run([f"{script_dir}/sg-kill"], check=True)
     remove_old_containers()
 
     # Execute
-    execute_choice(choice, rebuild)
+    try:
+        execute_choice(choice, rebuild)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Startup failed: {error}", file=sys.stderr)
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)

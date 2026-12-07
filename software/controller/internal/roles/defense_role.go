@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"math"
 
-	ai "github.com/LiU-SeeGoals/controller/internal/ai"
-	act "github.com/LiU-SeeGoals/controller/internal/ai/activity"
-	. "github.com/LiU-SeeGoals/controller/internal/frameworks/state_machine"
+	"github.com/LiU-SeeGoals/controller/internal/ai"
+	"github.com/LiU-SeeGoals/controller/internal/ai/activity"
+	"github.com/LiU-SeeGoals/controller/internal/frameworks/state_machine"
 	"github.com/LiU-SeeGoals/controller/internal/info"
+	"github.com/LiU-SeeGoals/controller/internal/rules"
 )
 
 const coverYClamp = 1500.0
@@ -16,6 +17,7 @@ const (
 	forwardDefenderBallOffset = 700.0
 	middleDefenderBallOffset  = 1700.0
 	backwardDefenderDepth     = 3200.0
+	highDefenderBallOffset    = 900.0
 )
 
 var neutralHoldPos = info.Position{X: 1000, Y: 0, Z: 0, Angle: 0}
@@ -27,6 +29,9 @@ const (
 	DefenseRoleForward  DefenseRoleKind = "forward"
 	DefenseRoleMiddle   DefenseRoleKind = "middle"
 	DefenseRoleBackward DefenseRoleKind = "backward"
+	DefenseRoleWall     DefenseRoleKind = "wall"
+	DefenseRoleHigh     DefenseRoleKind = "high"
+	DefenseRoleLow      DefenseRoleKind = "low"
 )
 
 type DefenseSlot struct {
@@ -35,59 +40,62 @@ type DefenseSlot struct {
 }
 
 func defenseXSign(gi *info.GameInfo, team info.Team) float64 {
-	isBlueTeam := team == info.Blue
-	isBlueOnPositiveHalf := gi.Status.GetBlueTeamOnPositiveHalf()
-	if (isBlueTeam && isBlueOnPositiveHalf) || (!isBlueTeam && !isBlueOnPositiveHalf) {
-		return 1.0
-	}
-	return -1.0
+	return gi.OwnHalfXSign(team)
 }
 
 type DefensePressState struct {
 	gi              *info.GameInfo
 	robotId         info.ID
 	team            info.Team
-	name            StateName
+	name            state_machine.StateName
 	activityHandler *ai.ActivityHandler
 	slot            DefenseSlot
 }
 
 func (s *DefensePressState) Initialize() {}
 
-func (s *DefensePressState) GetName() StateName {
+func (s *DefensePressState) GetName() state_machine.StateName {
 	return s.name
 }
 
-func (s *DefensePressState) Update() EventName {
-	xSign := defenseXSign(s.gi, s.team)
-
+func (s *DefensePressState) Update() state_machine.EventName {
 	ballPos, _ := s.gi.State.GetBall().GetEstimatedPosition()
-	var target info.Position
-	switch s.slot.Kind {
-	case DefenseRoleForward:
-		target = s.ballGoalLineTarget(ballPos, forwardDefenderBallOffset, s.slot.LateralOffset)
-	case DefenseRoleMiddle:
-		target = s.ballGoalLineTarget(ballPos, middleDefenderBallOffset, s.slot.LateralOffset)
-	case DefenseRoleBackward:
-		target = s.backwardDefenderTarget(ballPos, s.slot.LateralOffset)
-	default:
-		target = info.Position{X: xSign * backwardDefenderDepth, Y: ballPos.Y, Z: 0, Angle: 0}
-		target = clampCoverTarget(target)
-		target.Angle = target.AngleToPosition(ballPos)
-	}
-
-	s.activityHandler.AddActivity(act.NewMoveToPosition(s.team, s.robotId, target))
-	return "NONE"
+	target := DefenderTarget(s.gi, s.team, s.slot, ballPos)
+	s.activityHandler.AddActivity(activity.NewMoveToPosition(s.team, s.robotId, target))
+	return state_machine.NoEvent
 }
 
-func (s *DefensePressState) ballGoalLineTarget(ballPos info.Position, ballOffset float64, lateralOffset float64) info.Position {
-	goalPos := s.gi.HomeGoalDefPos(s.team)
+// DefenderTarget is where a press-state defender in slot drives for ballPos.
+// The planner uses the same function to assign robots to defender slots, so
+// the robot picked for a slot is the one closest to where the slot will go.
+func DefenderTarget(gi *info.GameInfo, team info.Team, slot DefenseSlot, ballPos info.Position) info.Position {
+	switch slot.Kind {
+	case DefenseRoleHigh:
+		return ballGoalLineTarget(gi, team, ballPos, highDefenderBallOffset, slot.LateralOffset)
+	case DefenseRoleLow:
+		// The low defender holds the defense line, just outside our defense area.
+		return depthTarget(gi, team, ballPos, rules.DefenseLineDepth(gi), slot.LateralOffset)
+	case DefenseRoleForward:
+		return ballGoalLineTarget(gi, team, ballPos, forwardDefenderBallOffset, slot.LateralOffset)
+	case DefenseRoleMiddle:
+		return ballGoalLineTarget(gi, team, ballPos, middleDefenderBallOffset, slot.LateralOffset)
+	case DefenseRoleBackward:
+		return depthTarget(gi, team, ballPos, backwardDefenderDepth, slot.LateralOffset)
+	default:
+		return depthTarget(gi, team, ballPos, backwardDefenderDepth, 0)
+	}
+}
+
+// ballGoalLineTarget stands ballOffset from the ball on the ball-goal line,
+// shifted lateralOffset perpendicular to it.
+func ballGoalLineTarget(gi *info.GameInfo, team info.Team, ballPos info.Position, ballOffset float64, lateralOffset float64) info.Position {
+	goalPos := gi.HomeGoalDefPos(team)
 	toGoalX := goalPos.X - ballPos.X
 	toGoalY := goalPos.Y - ballPos.Y
 	dist := math.Sqrt(toGoalX*toGoalX + toGoalY*toGoalY)
 	if dist < 1 {
 		hold := neutralHoldPos
-		hold.X *= defenseXSign(s.gi, s.team)
+		hold.X *= defenseXSign(gi, team)
 		hold.Angle = hold.AngleToPosition(ballPos)
 		return hold
 	}
@@ -102,9 +110,11 @@ func (s *DefensePressState) ballGoalLineTarget(ballPos info.Position, ballOffset
 	return target
 }
 
-func (s *DefensePressState) backwardDefenderTarget(ballPos info.Position, lateralOffset float64) info.Position {
+// depthTarget holds a fixed depth (mm from the center line toward our goal),
+// tracking the ball's Y.
+func depthTarget(gi *info.GameInfo, team info.Team, ballPos info.Position, depth float64, lateralOffset float64) info.Position {
 	target := info.Position{
-		X: defenseXSign(s.gi, s.team) * backwardDefenderDepth,
+		X: defenseXSign(gi, team) * depth,
 		Y: ballPos.Y + lateralOffset,
 		Z: 0,
 	}
@@ -127,26 +137,26 @@ type DefenseWallState struct {
 	gi              *info.GameInfo
 	robotId         info.ID
 	team            info.Team
-	name            StateName
+	name            state_machine.StateName
 	activityHandler *ai.ActivityHandler
 	wallPos         *info.Position
 }
 
 func (s *DefenseWallState) Initialize() {}
 
-func (s *DefenseWallState) GetName() StateName {
+func (s *DefenseWallState) GetName() state_machine.StateName {
 	return s.name
 }
 
-func (s *DefenseWallState) Update() EventName {
-	activity := act.NewMoveToPosition(s.team, s.robotId, *s.wallPos)
-	s.activityHandler.AddActivity(activity)
-	return "NONE"
+func (s *DefenseWallState) Update() state_machine.EventName {
+	act := activity.NewMoveToPosition(s.team, s.robotId, *s.wallPos)
+	s.activityHandler.AddActivity(act)
+	return state_machine.NoEvent
 }
 
 type DefenseRole struct {
 	id              info.ID
-	sm              *StateMachine
+	sm              *state_machine.StateMachine
 	activityHandler *ai.ActivityHandler
 	gi              *info.GameInfo
 	team            info.Team
@@ -165,8 +175,8 @@ func NewDefenseRole(robotID info.ID, activityHandler ai.ActivityHandler, gi *inf
 }
 
 func (dr *DefenseRole) Init() {
-	pressName := StateName(fmt.Sprintf("DefensePress ID %d", dr.id))
-	wallName := StateName(fmt.Sprintf("DefenseWall ID %d", dr.id))
+	pressName := state_machine.StateName(fmt.Sprintf("DefensePress ID %d", dr.id))
+	wallName := state_machine.StateName(fmt.Sprintf("DefenseWall ID %d", dr.id))
 
 	pressState := &DefensePressState{
 		gi:              dr.gi,
@@ -186,9 +196,9 @@ func (dr *DefenseRole) Init() {
 		wallPos:         &dr.wallPosition,
 	}
 
-	sm := NewStateMachine(pressState)
-	sm.AddTransition(pressName, "ATTACKER_NEAR", wallState)
-	sm.AddTransition(wallName, "ATTACKER_FAR", pressState)
+	sm := state_machine.NewStateMachine(pressState)
+	sm.AddTransition(pressName, EventAttackerNear, wallState)
+	sm.AddTransition(wallName, EventAttackerFar, pressState)
 
 	dr.sm = sm
 	dr.pressState = pressState
@@ -198,7 +208,7 @@ func (dr *DefenseRole) Run() {
 	dr.sm.Update()
 }
 
-func (dr *DefenseRole) TriggerEvent(event EventName) {
+func (dr *DefenseRole) TriggerEvent(event state_machine.EventName) {
 	dr.sm.TriggerEvent(event)
 }
 

@@ -3,8 +3,8 @@ package roles
 import (
 	"fmt"
 
-	ai "github.com/LiU-SeeGoals/controller/internal/ai"
-	. "github.com/LiU-SeeGoals/controller/internal/frameworks/state_machine"
+	"github.com/LiU-SeeGoals/controller/internal/ai"
+	"github.com/LiU-SeeGoals/controller/internal/frameworks/state_machine"
 	"github.com/LiU-SeeGoals/controller/internal/info"
 )
 
@@ -12,18 +12,16 @@ const GoalieBallControlRadius = 300.0
 
 type GoalieRole struct {
 	id              info.ID
-	sm              *StateMachine
+	sm              *state_machine.StateMachine
 	activityHandler *ai.ActivityHandler
 	gi              *info.GameInfo
 	team            info.Team
 	clearFallback   info.Position
-}
-
-type GoalieClearIntent struct {
-	gi       *info.GameInfo
-	team     info.Team
-	selfID   info.ID
-	fallback info.Position
+	deadBall        deadBallTracker
+	safeClear       *GoalieSafeClearIntent
+	collectName     state_machine.StateName
+	alignName       state_machine.StateName
+	kickName        state_machine.StateName
 }
 
 func NewGoalieRole(robotID info.ID, activityHandler ai.ActivityHandler, team info.Team, clearTarget info.Position) *GoalieRole {
@@ -37,8 +35,18 @@ func NewGoalieRole(robotID info.ID, activityHandler ai.ActivityHandler, team inf
 	}
 }
 
+// SetClearFallback updates where the goalie clears to when no safe pass
+// target exists (it flips with the field side at half time).
+func (gr *GoalieRole) SetClearFallback(pos info.Position) {
+	gr.clearFallback = pos
+	if gr.safeClear != nil {
+		gr.safeClear.fallback = pos
+	}
+}
+
 func (gr *GoalieRole) SetGameInfo(gi info.GameInfo) {
 	*gr.gi = gi
+	gr.deadBall.Observe(gr.gi, gr.team)
 }
 
 func (gr *GoalieRole) HasBallControl(radius float64) bool {
@@ -68,58 +76,22 @@ func (gr *GoalieRole) ShouldClearBall(radius float64, minDefendedX float64) bool
 	return defenseXSign(gr.gi, gr.team)*ballPos.X > minDefendedX
 }
 
-func (gc *GoalieClearIntent) GetTargetPosition() info.Position {
-	ballPos, err := gc.gi.State.GetBall().GetEstimatedPosition()
-	if err != nil {
-		return gc.fallback
-	}
-
-	teamRobots := gc.gi.State.GetTeam(gc.team)
-	bestDist := 0.0
-	var bestPos info.Position
-	found := false
-
-	for id, robot := range teamRobots {
-		if info.ID(id) == gc.selfID || robot == nil {
-			continue
-		}
-
-		pos, err := robot.GetPosition()
-		if err != nil {
-			continue
-		}
-
-		dist := pos.Dist2d(ballPos)
-		if !found || dist < bestDist {
-			bestDist = dist
-			bestPos = pos
-			found = true
-		}
-	}
-
-	if found {
-		return bestPos
-	}
-
-	return gc.fallback
-}
-
-func (gc *GoalieClearIntent) GetFromPosition() info.Position {
-	pos, _ := gc.gi.State.GetBall().GetEstimatedPosition()
-	return pos
-}
-
 func (gr *GoalieRole) Init() {
-	defendName := StateName(fmt.Sprintf("GoalieDefend ID %d", gr.id))
-	alignName := StateName(fmt.Sprintf("GoalieAlignClear ID %d", gr.id))
-	kickName := StateName(fmt.Sprintf("GoalieKickClear ID %d", gr.id))
+	defendName := state_machine.StateName(fmt.Sprintf("GoalieDefend ID %d", gr.id))
+	collectName := state_machine.StateName(fmt.Sprintf("GoalieCollectDeadBall ID %d", gr.id))
+	alignName := state_machine.StateName(fmt.Sprintf("GoalieAlignClear ID %d", gr.id))
+	kickName := state_machine.StateName(fmt.Sprintf("GoalieKickClear ID %d", gr.id))
+	gr.collectName = collectName
+	gr.alignName = alignName
+	gr.kickName = kickName
 
-	clearContext := GoalieClearIntent{
+	clearContext := &GoalieSafeClearIntent{
 		gi:       gr.gi,
 		team:     gr.team,
 		selfID:   gr.id,
 		fallback: gr.clearFallback,
 	}
+	gr.safeClear = clearContext
 
 	defend := &GoalieDefendState{
 		gi:              gr.gi,
@@ -128,16 +100,23 @@ func (gr *GoalieRole) Init() {
 		name:            defendName,
 		activityHandler: gr.activityHandler,
 	}
-	align := &AlignState{
-		Ctx:             &clearContext,
+	collect := &GoalieCollectDeadBallState{
+		gi:              gr.gi,
+		team:            gr.team,
+		robotId:         gr.id,
+		name:            collectName,
+		activityHandler: gr.activityHandler,
+	}
+	align := &GoalieSafeAlignState{
+		Ctx:             clearContext,
 		Gi:              gr.gi,
 		Team:            gr.team,
 		RobotId:         gr.id,
 		Name:            alignName,
 		ActivityHandler: gr.activityHandler,
 	}
-	kick := &KickState{
-		Ctx:             &clearContext,
+	kick := &GoalieSafeKickState{
+		Ctx:             clearContext,
 		Name:            kickName,
 		Gi:              gr.gi,
 		Team:            gr.team,
@@ -145,12 +124,16 @@ func (gr *GoalieRole) Init() {
 		ActivityHandler: gr.activityHandler,
 	}
 
-	sm := NewStateMachine(defend)
-	sm.AddTransition(defendName, "BALL_OWNER", align)
-	sm.AddTransition(alignName, "ALIGNED", kick)
-	sm.AddTransition(alignName, "BALL_LOST", defend)
-	sm.AddTransition(kickName, "KICKED", defend)
-	sm.AddTransition(kickName, "BALL_LOST", defend)
+	sm := state_machine.NewStateMachine(defend)
+	sm.AddTransition(defendName, EventDeadBallTrapped, collect)
+	sm.AddTransition(defendName, EventBallOwner, align)
+	sm.AddTransition(collectName, EventBallOwner, align)
+	sm.AddTransition(collectName, EventBallLost, defend)
+	sm.AddTransition(alignName, EventAligned, kick)
+	sm.AddTransition(alignName, EventBallLost, defend)
+	sm.AddTransition(kickName, EventKicked, defend)
+	sm.AddTransition(kickName, EventMisaligned, align)
+	sm.AddTransition(kickName, EventBallLost, defend)
 
 	gr.sm = sm
 }
@@ -159,6 +142,17 @@ func (gr *GoalieRole) Run() {
 	gr.sm.Update()
 }
 
-func (gr *GoalieRole) TriggerEvent(event EventName) {
+func (gr *GoalieRole) IsDeadBallRescueActive() bool {
+	if gr == nil || gr.sm == nil {
+		return false
+	}
+	stateName := gr.sm.CurrentStateName()
+	return stateName == gr.collectName || stateName == gr.alignName || stateName == gr.kickName
+}
+
+func (gr *GoalieRole) TriggerEvent(event state_machine.EventName) {
+	if event == EventBallLost && gr.safeClear != nil {
+		gr.safeClear.ResetTarget()
+	}
 	gr.sm.TriggerEvent(event)
 }

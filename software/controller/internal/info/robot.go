@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	. "github.com/LiU-SeeGoals/controller/internal/logger"
+	"github.com/LiU-SeeGoals/controller/internal/logger"
 )
 
 type Team int8
@@ -16,6 +16,15 @@ const (
 	UNKNOWN Team = 0
 	Yellow  Team = 1
 	Blue    Team = 2
+)
+
+const (
+	// Center2DribblerDist is the distance from robot center to the center of the
+	// dribbler/front contact line [mm]. Tune this from real/sim measurements.
+	Center2DribblerDist = 75.0
+	BallRadius          = 21.5
+	DribblerHalfWidth   = 35.0
+	KickCenterTolerance = 15.0
 )
 
 func (t Team) String() string {
@@ -48,77 +57,116 @@ func NewRobot(id ID, team Team, history_capasity int) *Robot {
 func (r *Robot) At(pos Position, threshold float64) bool {
 	robotPos, err := r.GetPosition()
 	if err != nil {
-		Logger.Errorf("Position retrieval failed - Robot: %v\n", err)
+		logger.Logger.Errorf("Position retrieval failed - Robot: %v\n", err)
 		return false
 	}
 
 	return robotPos.Distance(pos) < threshold
 }
 
-
 func (r *Robot) DribblerPos() Position {
-
 	robotPos, _ := r.GetPosition()
-	robotPos.X += 90 * math.Cos(robotPos.Angle) // WARN: Magic number
-	robotPos.Y += 90 * math.Sin(robotPos.Angle) // WARN: Magic number
+	robotPos.X += Center2DribblerDist * math.Cos(robotPos.Angle)
+	robotPos.Y += Center2DribblerDist * math.Sin(robotPos.Angle)
 	return robotPos
 }
 
+func (r *Robot) HeldBallPos() Position {
+	robotPos, _ := r.GetPosition()
+	reach := Center2DribblerDist + BallRadius
+	return Position{
+		X: robotPos.X + reach*math.Cos(robotPos.Angle),
+		Y: robotPos.Y + reach*math.Sin(robotPos.Angle),
+	}
+}
+
+func BallLocalOffset(robotPos Position, ballPos Position) (forward float64, lateral float64) {
+	dx := ballPos.X - robotPos.X
+	dy := ballPos.Y - robotPos.Y
+
+	forward = dx*math.Cos(robotPos.Angle) + dy*math.Sin(robotPos.Angle)
+	lateral = -dx*math.Sin(robotPos.Angle) + dy*math.Cos(robotPos.Angle)
+	return forward, lateral
+}
+
+func (r *Robot) BallLocalOffset(ballPos Position) (forward float64, lateral float64, ok bool) {
+	robotPos, err := r.GetPosition()
+	if err != nil {
+		return 0, 0, false
+	}
+	forward, lateral = BallLocalOffset(robotPos, ballPos)
+	return forward, lateral, true
+}
 
 func (r *Robot) Facing(target Position, threshold float64) bool {
 	pos, err := r.GetPosition()
 	if err != nil {
 		return false
 	}
-	return pos.FacingPosition(target, threshold) 
+	return pos.FacingPosition(target, threshold)
 }
 
+// GetVelocity averages the velocity between the newest sample and each older
+// one in the history. X, Y are in mm/ms (= m/s); Angle is the angular
+// velocity in rad/ms, computed from wrapped heading differences so crossing
+// ±π does not produce a 2π spike.
 func (r *Robot) GetVelocity() Position {
 	if r.history.Len() < 2 {
-		return Position{0, 0, 0, 0}
+		return Position{}
 	}
 
-	element := r.history.Front()
-	robot := element.Value.(*rawRobotPos)
-
-	sum_deltas := Position{}
-
+	newest := r.history.Front().Value.(*rawRobotPos)
+	var sum Position
+	count := 0
 	for e := r.history.Front().Next(); e != nil; e = e.Next() {
-		robot2 := e.Value.(*rawRobotPos)
-		dPos := robot2.pos.Sub(&robot.pos)
-		dt := float64(robot2.time - robot.time)
-		// TODO: lets add exponential decay so that the most recent deltas have more weight
-		scaled := dPos.Scale(1 / dt)
-		sum_deltas = sum_deltas.Add(&scaled)
+		older := e.Value.(*rawRobotPos)
+		dt := float64(newest.time - older.time)
+		if dt == 0 {
+			continue
+		}
+		sum.X += (newest.pos.X - older.pos.X) / dt
+		sum.Y += (newest.pos.Y - older.pos.Y) / dt
+		sum.Z += (newest.pos.Z - older.pos.Z) / dt
+		sum.Angle += NormalizeAngleDelta(newest.pos.Angle, older.pos.Angle) / dt
+		count++
 	}
-	return sum_deltas.Scale(1 / float64(r.history.Len()-1))
+	if count == 0 {
+		return Position{}
+	}
+	n := float64(count)
+	return Position{X: sum.X / n, Y: sum.Y / n, Z: sum.Z / n, Angle: sum.Angle / n}
 }
 
+// GetAcceleration is the mean rate of change of planar speed over the
+// history, in mm/ms² (multiply by 1000 for m/s²). Positive means speeding up.
 func (r *Robot) GetAcceleration() float64 {
 	if r.history.Len() < 3 {
-		return float64(0) // Not enough data points to calculate acceleration
+		return 0
 	}
 
-	accelerations := float64(0)
-	for f, s, t := r.history.Front(), r.history.Front().Next(), r.history.Front().Next().Next(); t != nil; f, s, t = f.Next(), s.Next(), t.Next() {
+	sum := 0.0
+	count := 0
+	// The history is newest first: a is newer than b, b newer than c.
+	for a, b, c := r.history.Front(), r.history.Front().Next(), r.history.Front().Next().Next(); c != nil; a, b, c = a.Next(), b.Next(), c.Next() {
+		pa := a.Value.(*rawRobotPos)
+		pb := b.Value.(*rawRobotPos)
+		pc := c.Value.(*rawRobotPos)
 
-		robot1 := f.Value.(*rawRobotPos)
-		robot2 := s.Value.(*rawRobotPos)
-		robot3 := t.Value.(*rawRobotPos)
-
-		vel1 := robot2.pos.Sub(&robot1.pos)
-		vel2 := robot3.pos.Sub(&robot2.pos)
-
-		dist1 := vel1.Norm()
-		dist2 := vel2.Norm()
-
-		dt := float64(robot3.time - robot1.time)
-
-		accelerations += (dist2 - dist1) / dt
-
+		dtNew := float64(pa.time - pb.time)
+		dtOld := float64(pb.time - pc.time)
+		if dtNew <= 0 || dtOld <= 0 {
+			continue
+		}
+		speedNew := pa.pos.Dist2d(pb.pos) / dtNew
+		speedOld := pb.pos.Dist2d(pc.pos) / dtOld
+		// Speeds are means over each segment, so they sit at segment midpoints.
+		sum += (speedNew - speedOld) / ((dtNew + dtOld) / 2)
+		count++
 	}
-
-	return accelerations / float64(r.history.Len()-1)
+	if count == 0 {
+		return 0
+	}
+	return sum / float64(count)
 }
 
 func (r *Robot) GetTeam() Team {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"sync"
-	"time"
 
 	"github.com/LiU-SeeGoals/controller/internal/action"
 	"github.com/LiU-SeeGoals/controller/internal/config"
@@ -23,15 +22,35 @@ type BaseStationClient struct {
 	connections   []Connection
 	address       string
 	queueMutex    sync.Mutex
-	queue         []*robot_action.Command
+	queue         []BaseStationCommand
+	wake          chan struct{}
 	hasBeenInited bool
 }
 
-func NewBaseStationClient(address string) *BaseStationClient {
+// NewBaseStationClientWithConnections constructs a client bound to explicit
+// transports without opening multicast sockets or starting the background sender.
+func NewBaseStationClientWithConnections(connections ...Connection) *BaseStationClient {
+	return &BaseStationClient{
+		connections:   connections,
+		queue:         make([]BaseStationCommand, 0),
+		wake:          make(chan struct{}, 1),
+		hasBeenInited: true,
+	}
+}
 
-	multicastIP := config.GetBasestationAdress()
-	multicastPort := config.GetBasestationPort()
-	remoteAddr, err := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%s", multicastIP, multicastPort))
+// DrainQueue returns and clears the currently queued commands without sending them.
+func (b *BaseStationClient) DrainQueue() []BaseStationCommand {
+	b.queueMutex.Lock()
+	defer b.queueMutex.Unlock()
+	out := append([]BaseStationCommand(nil), b.queue...)
+	b.queue = b.queue[:0]
+	return out
+}
+
+// NewBaseStationClient sends robot commands to address ("<group>:<port>", see
+// config.GetBasestationMulticastAddress) on every matching interface.
+func NewBaseStationClient(address string) *BaseStationClient {
+	remoteAddr, err := net.ResolveUDPAddr("udp", address)
 	if err != nil {
 		panic(err)
 	}
@@ -41,7 +60,7 @@ func NewBaseStationClient(address string) *BaseStationClient {
 		panic(err)
 	}
 
-	foundInterface := false;
+	foundInterface := false
 
 	var connections []Connection
 	for _, iface := range ifaces {
@@ -49,7 +68,7 @@ func NewBaseStationClient(address string) *BaseStationClient {
 			continue
 		}
 
-		foundInterface = true;
+		foundInterface = true
 
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 {
 			continue
@@ -72,8 +91,8 @@ func NewBaseStationClient(address string) *BaseStationClient {
 				continue
 			}
 
-			fmt.Printf("Multicast from %s via %s to %s:%s (basedstation)\n",
-				ipnet.IP, iface.Name, multicastIP, multicastPort)
+			fmt.Printf("Multicast from %s via %s to %s (basestation)\n",
+				ipnet.IP, iface.Name, address)
 			connections = append(connections, connection)
 		}
 	}
@@ -84,15 +103,21 @@ func NewBaseStationClient(address string) *BaseStationClient {
 
 	return &BaseStationClient{
 		connections:   connections,
-		address:       "",
-		queue:         make([]*robot_action.Command, 0),
+		address:       address,
+		queue:         make([]BaseStationCommand, 0),
+		wake:          make(chan struct{}, 1),
 		hasBeenInited: false,
 	}
 }
 
 func (b *BaseStationClient) Init() {
-	go b.sendCommands()
+	b.queueMutex.Lock()
+	if b.wake == nil {
+		b.wake = make(chan struct{}, 1)
+	}
 	b.hasBeenInited = true
+	b.queueMutex.Unlock()
+	go b.sendCommands()
 }
 
 func (b *BaseStationClient) sendCommands() {
@@ -100,34 +125,66 @@ func (b *BaseStationClient) sendCommands() {
 		b.queueMutex.Lock()
 		if len(b.queue) == 0 {
 			b.queueMutex.Unlock()
-			time.Sleep(10 * time.Millisecond)
+			<-b.wake
 			continue
 		}
 		cmd := b.queue[0]
 		b.queue = b.queue[1:]
 		b.queueMutex.Unlock()
-
-		// Use custom binary encoder instead of protobuf
-		encoded, err := action.EncodeCommand(cmd)
+		encoded, err := cmd.Encode()
 		if err != nil {
-			fmt.Printf("Failed to encode command for robot %d: %v\n", cmd.RobotId, err)
+			fmt.Printf("Failed to encode command for robot %d: %v\n", cmd.RobotID, err)
 			continue
 		}
-		b.sendMessage(encoded)
+		if err := b.sendMessage(encoded); err != nil {
+			fmt.Printf("Unable to send robot command: %v\n", err)
+		}
 	}
 }
 
 func (b *BaseStationClient) SendActions(actions []action.Action) {
+	b.queueMutex.Lock()
+	defer b.queueMutex.Unlock()
 	if !b.hasBeenInited {
 		fmt.Println("\033[0m Base station client has not been inited\033[33m")
 		return
 	}
 
-	b.queueMutex.Lock()
-	for _, action := range actions {
-		b.queue = append(b.queue, action.TranslateReal())
+	for _, robotAction := range actions {
+		command, ok := BaseStationCommandFor(robotAction)
+		if !ok {
+			fmt.Printf("Base station: unsupported action %T for robot %d\n", robotAction, robotAction.RobotID())
+			continue
+		}
+		if command.Kind == robot_action.ActionType_STOP_ACTION {
+			// A stop supersedes every command that has not yet been sent for this
+			// robot. In particular, do not leave a pre-HALT kick ahead of it.
+			queue := b.queue[:0]
+			for _, queuedCommand := range b.queue {
+				if queuedCommand.RobotID != command.RobotID {
+					queue = append(queue, queuedCommand)
+				}
+			}
+			b.queue = queue
+		} else if command.isMotion() {
+			// A later position or velocity update supersedes unsent motion for
+			// the same robot. Keep kicks, init, and stops in their original order.
+			queue := b.queue[:0]
+			for _, queuedCommand := range b.queue {
+				if queuedCommand.RobotID != command.RobotID || !queuedCommand.isMotion() {
+					queue = append(queue, queuedCommand)
+				}
+			}
+			b.queue = queue
+		}
+		b.queue = append(b.queue, command)
 	}
-	b.queueMutex.Unlock()
+	if len(b.queue) > 0 && b.wake != nil {
+		select {
+		case b.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (b *BaseStationClient) sendMessage(input []byte) error {

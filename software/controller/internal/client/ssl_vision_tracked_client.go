@@ -3,15 +3,19 @@ package client
 import (
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/LiU-SeeGoals/controller/internal/helper"
 	"github.com/LiU-SeeGoals/controller/internal/info"
-	"github.com/LiU-SeeGoals/proto_go/ssl_vision"
 	"github.com/LiU-SeeGoals/proto_go/gc"
+	"github.com/LiU-SeeGoals/proto_go/ssl_vision"
 	"google.golang.org/protobuf/proto"
 )
 
-const READ_BUFFER_SIZE_TRACKED = 8192
+const (
+	READ_BUFFER_SIZE_TRACKED = 8192
+	trackedMetersToMM        = 1000.0
+)
 
 type SSLTrackedConnection struct {
 	conn *net.UDPConn
@@ -59,8 +63,9 @@ func (r *SSLTrackedConnection) ReceiveTracked(packetChan chan *ssl_vision.Tracke
 }
 
 type SSLTrackedVisionClient struct {
-	ssl         *SSLTrackedConnection
-	ssl_channel chan *ssl_vision.TrackerWrapperPacket
+	ssl              *SSLTrackedConnection
+	ssl_channel      chan *ssl_vision.TrackerWrapperPacket
+	lastTimingReport time.Time
 }
 
 func unpackTracked(packet *ssl_vision.TrackerWrapperPacket, gi *info.GameInfo, play_time int64) {
@@ -69,7 +74,9 @@ func unpackTracked(packet *ssl_vision.TrackerWrapperPacket, gi *info.GameInfo, p
 		return
 	}
 
+	rememberVisionMask(gi)
 	ts := frame.GetTimestamp()
+	replaceRobotTime := gi.State.GetMessageReceivedTime()
 	gi.State.SetTimestamp(ts)
 	gi.State.SetMessageReceivedTime(play_time)
 
@@ -77,11 +84,14 @@ func unpackTracked(packet *ssl_vision.TrackerWrapperPacket, gi *info.GameInfo, p
 		pos := robot.GetPos()
 		vel := robot.GetVel()
 		robotId := robot.GetRobotId()
+		if pos == nil || robotId == nil {
+			continue
+		}
 
 		p := info.Position{
-			X: float64(pos.GetX()),
-			Y: float64(pos.GetY()),
-			Z: 0,
+			X:     float64(pos.GetX()) * trackedMetersToMM,
+			Y:     float64(pos.GetY()) * trackedMetersToMM,
+			Z:     0,
 			Angle: float64(robot.GetOrientation()),
 		}
 
@@ -102,20 +112,29 @@ func unpackTracked(packet *ssl_vision.TrackerWrapperPacket, gi *info.GameInfo, p
 		default:
 			team = info.UNKNOWN
 		}
+		if team == info.UNKNOWN || visionMasked(gi, p.X) || !trackedRobotVisible(robot) {
+			continue
+		}
 
 		gi.State.SetTrackedRobot(team, robotId.GetId(), p, v, p.Angle, vtheta, ts)
+		gi.State.SetRobotFromTracked(team, robotId.GetId(), p, play_time, replaceRobotTime, ts)
 	}
 
-	balls := frame.GetBalls()
-	if len(balls) > 0 {
-		b := balls[0]
+	var b *ssl_vision.TrackedBall
+	for _, candidate := range frame.GetBalls() {
+		if candidate.GetPos() != nil && !visionMasked(gi, float64(candidate.GetPos().GetX())*trackedMetersToMM) {
+			b = candidate
+			break
+		}
+	}
+	if b != nil {
 		pos := b.GetPos()
 		vel := b.GetVel()
 
 		p := info.Position{
-			X: float64(pos.GetX()*1000),
-			Y: float64(pos.GetY()*1000),
-			Z: float64(pos.GetZ()*1000),
+			X:     float64(pos.GetX()) * trackedMetersToMM,
+			Y:     float64(pos.GetY()) * trackedMetersToMM,
+			Z:     float64(pos.GetZ()) * trackedMetersToMM,
 			Angle: 0,
 		}
 
@@ -148,11 +167,11 @@ func unpackTracked(packet *ssl_vision.TrackerWrapperPacket, gi *info.GameInfo, p
 		}
 
 		gi.State.SetKickedBall(
-			float64(pos.GetX()),
-			float64(pos.GetY()),
+			float64(pos.GetX())*trackedMetersToMM,
+			float64(pos.GetY())*trackedMetersToMM,
 			startTs,
-			float64(stopPos.GetX()),
-			float64(stopPos.GetY()),
+			float64(stopPos.GetX())*trackedMetersToMM,
+			float64(stopPos.GetY())*trackedMetersToMM,
 			stopTs,
 			team,
 			rid.GetId(),
@@ -160,6 +179,15 @@ func unpackTracked(packet *ssl_vision.TrackerWrapperPacket, gi *info.GameInfo, p
 	}
 
 	gi.State.SetValid(true)
+	// Tracked poses replace raw samples; recompute derived state from them.
+	gi.State.Update()
+}
+
+// trackedRobotVisible drops robots the tracker reports as not visible (it
+// keeps predicting lost robots for a while). Sources that omit visibility are
+// trusted.
+func trackedRobotVisible(robot *ssl_vision.TrackedRobot) bool {
+	return robot.Visibility == nil || robot.GetVisibility() > 0
 }
 
 func (receiver *SSLTrackedVisionClient) handleTrackedPacket(packet *ssl_vision.TrackerWrapperPacket, ok bool, gi *info.GameInfo, play_time int64) {
@@ -175,6 +203,9 @@ func (receiver *SSLTrackedVisionClient) UpdateGameInfoTracked(gi *info.GameInfo,
 	select {
 	case packet, ok := <-receiver.ssl_channel:
 		receiver.handleTrackedPacket(packet, ok, gi, play_time)
+		if frame := packet.GetTrackedFrame(); frame != nil {
+			reportVisionTiming("tracked", frame.GetTimestamp(), 0, &receiver.lastTimingReport)
+		}
 	default:
 	}
 }
@@ -193,4 +224,3 @@ func NewSSLTrackedVisionClient(addr string) *SSLTrackedVisionClient {
 	receiver.ConnectTracked()
 	return receiver
 }
-

@@ -1,4 +1,4 @@
-package ai
+package activity
 
 import (
 	"fmt"
@@ -48,6 +48,8 @@ type MoveToPosition struct {
 	avoidBall         bool
 	avoidGoallines    bool
 	dribble           bool
+	allowOutsideField bool
+	allowBehindGoal   bool
 	lastPosition      info.Position // Last position to detect lack of movement
 	stuckThreshold    int           // Number of cycles to consider robot as stuck
 	useRRT            bool          // Flag to enable/disable RRT-based collision avoidance
@@ -76,7 +78,28 @@ func NewMoveToPosition(team info.Team, id info.ID, dest info.Position) *MoveToPo
 		rrtConfig:         rrtConfig,
 		useRRT:            true, // Enable RRT by default
 		avoidBall:         true, // Enable ball avoidance by default
+		avoidGoallines:    true, // Enable goal-line avoidance by default
 	}
+}
+
+// ContinueFrom keeps the previous move's look-ahead hysteresis. The sticky
+// carrot is tied to the path fingerprint, so a changed plan still resets it.
+func (m *MoveToPosition) ContinueFrom(previous Activity) {
+	prev, ok := previous.(*MoveToPosition)
+	if !ok || prev == nil || prev == m || prev.team != m.team || prev.id != m.id {
+		return
+	}
+	m.stickyDest, m.stickySet, m.stickyPathID = prev.stickyDest, prev.stickySet, prev.stickyPathID
+}
+
+// continueMove builds the inner MoveToPosition of a wrapping activity, keeping
+// the state of the one it used last frame (prev may be nil).
+func continueMove(prev *MoveToPosition, team info.Team, id info.ID, dest info.Position) *MoveToPosition {
+	move := NewMoveToPosition(team, id, dest)
+	if prev != nil {
+		move.ContinueFrom(prev)
+	}
+	return move
 }
 
 func (m *MoveToPosition) SetUseRRT(use bool) {
@@ -94,6 +117,14 @@ func (m *MoveToPosition) SetDribble(dribble bool) {
 	m.dribble = dribble
 }
 
+func (m *MoveToPosition) AllowOutsideField(allow bool) {
+	m.allowOutsideField = allow
+}
+
+func (m *MoveToPosition) AllowBehindGoalLine(allow bool) {
+	m.allowBehindGoal = allow
+}
+
 // GetAction returns an action for the robot with RRT-based collision avoidance
 func (m *MoveToPosition) GetAction(gi *info.GameInfo) action.Action {
 	moveToAction := m.GetMoveToAction(gi)
@@ -104,14 +135,22 @@ func (m *MoveToPosition) GetAction(gi *info.GameInfo) action.Action {
 func (m *MoveToPosition) GetMoveToAction(gi *info.GameInfo) *action.MoveTo {
 	myRobot := gi.State.GetTeam(m.team)[m.id]
 	myPos, _ := myRobot.GetPosition()
+	finalDestination := m.clampedFinalDestination(gi, myPos)
 
 	if m.closeEnoughToGoal(gi) {
+		// Arrived: drop the stored path so the next move plans from scratch.
+		if ps := getPathService(m.team); ps != nil {
+			ps.Clear(m.id)
+		}
+		m.path = nil
 		act := &action.MoveTo{}
 		act.Id = int(m.id)
 		act.Team = m.team
 		act.Pos = myPos
-		act.Dest = m.final_destination
-		act.Dest.Angle = m.final_destination.Angle
+		act.Dest = finalDestination
+		act.AllowOutsideField = m.allowOutsideField
+		act.AllowBehindGoalLine = m.allowBehindGoal
+		act.AllowGoalArea = !m.avoidGoallines
 		act.Dribble = false
 		return act
 	}
@@ -119,22 +158,19 @@ func (m *MoveToPosition) GetMoveToAction(gi *info.GameInfo) *action.MoveTo {
 	var targetPos info.Position
 
 	if m.useRRT {
-		m.rrtConfig.StepSize = min(max(myPos.Dist2d(m.final_destination)/100, 1), m.rrtConfig.StepSize)
-		m.AvoidBall(true)
-		m.AvoidGoallines(true)
-		// fmt.Println(m.rrtConfig.StepSize)
-		// fmt.Println(m.final_destination)
-		// fmt.Println(myPos)
-
 		targetPos = myPos
 
 		ps := getPathService(m.team)
 		if ps != nil {
-			cfg := m.rrtConfig
-			m.path = ps.PlanPath(m.team, m.id, m.final_destination, m.avoidBall, m.avoidGoallines, gi, cfg)
+			// Scale the step with the remaining distance on a local copy; mutating
+			// m.rrtConfig would ratchet StepSize down for the activity's lifetime.
+			cfg := m.fieldAwareRRTConfig(gi)
+			cfg.StepSize = min(max(myPos.Dist2d(finalDestination)/100, 1), cfg.StepSize)
+			m.path = ps.PlanPath(m.team, m.id, finalDestination, m.avoidBall, m.avoidGoallines, gi, cfg)
 		} else {
-			m.path = []info.Position{m.final_destination}
+			m.path = []info.Position{finalDestination}
 		}
+		m.path = clampPathToField(m.path, gi, m.fieldClampMargin(gi))
 
 		obstacles := pathplanner.ObstaclesForRobot(m.team, m.id, m.avoidBall, m.avoidGoallines, gi)
 		if len(m.path) > 0 {
@@ -142,15 +178,19 @@ func (m *MoveToPosition) GetMoveToAction(gi *info.GameInfo) *action.MoveTo {
 			targetPos = m.applyStickyLookAhead(myPos, cand)
 		}
 	} else {
-		targetPos = m.final_destination
+		targetPos = finalDestination
 	}
+	targetPos = clampToField(targetPos, gi, m.fieldClampMargin(gi))
 
 	act := &action.MoveTo{}
 	act.Id = int(m.id)
 	act.Team = m.team
 	act.Pos = myPos
 	act.Dest = targetPos
-	act.Dest.Angle = m.final_destination.Angle
+	act.Dest.Angle = finalDestination.Angle
+	act.AllowOutsideField = m.allowOutsideField
+	act.AllowBehindGoalLine = m.allowBehindGoal
+	act.AllowGoalArea = !m.avoidGoallines
 	act.Dribble = m.dribble
 	// Include the full planned path for visualization in the GameViewer.
 	// Note: this is a copy so UI serialization can't race on m.path.
@@ -162,22 +202,74 @@ func (m *MoveToPosition) GetMoveToAction(gi *info.GameInfo) *action.MoveTo {
 
 func (m *MoveToPosition) closeEnoughToGoal(gi *info.GameInfo) bool {
 	currPos, _ := gi.State.GetTeam(m.team)[m.id].GetPosition()
-	return pathplanner.DistanceBetween(currPos, m.final_destination) <= m.rrtConfig.CompletionDistance
+	return pathplanner.DistanceBetween(currPos, m.clampedFinalDestination(gi, currPos)) <= m.rrtConfig.CompletionDistance
 }
 
-// Achieved returns true if the robot is sufficiently close to the final destination.
-// When true, the path planner is cleared for this robot so no stale path state remains.
-func (m *MoveToPosition) Achieved(gi *info.GameInfo) bool {
-	if m.closeEnoughToGoal(gi) {
-		if p := getPathService(m.team); p != nil {
-			p.Clear(m.id)
-		}
-		return true
+func (m *MoveToPosition) fieldAwareRRTConfig(gi *info.GameInfo) pathplanner.RRTConfig {
+	cfg := m.rrtConfig
+	if gi == nil || !gi.HasField() {
+		return cfg
 	}
-	return false
+
+	field := gi.FieldSize()
+	if field.X > 0 {
+		cfg.FieldWidth = field.X + 2*m.fieldExpansion(gi)
+	}
+	if field.Y > 0 {
+		cfg.FieldHeight = field.Y + 2*m.fieldExpansion(gi)
+	}
+	return cfg
+}
+
+func (m *MoveToPosition) clampedFinalDestination(gi *info.GameInfo, myPos info.Position) info.Position {
+	destination := clampToField(m.final_destination, gi, m.fieldClampMargin(gi))
+	destination = pathplanner.ClampBallKeepoutDestination(m.team, myPos, destination, gi)
+	return clampToField(destination, gi, m.fieldClampMargin(gi))
+}
+
+func (m *MoveToPosition) fieldExpansion(gi *info.GameInfo) float64 {
+	if !m.allowOutsideField || gi == nil {
+		return 0
+	}
+	return gi.FieldBoundaryWidth()
+}
+
+func (m *MoveToPosition) fieldClampMargin(gi *info.GameInfo) float64 {
+	return -m.fieldExpansion(gi)
+}
+
+func clampToField(pos info.Position, gi *info.GameInfo, margin float64) info.Position {
+	if gi == nil {
+		return pos
+	}
+	return gi.ClampToField(pos, margin)
+}
+
+func clampPathToField(path []info.Position, gi *info.GameInfo, margin float64) []info.Position {
+	if len(path) == 0 || gi == nil || !gi.HasField() {
+		return path
+	}
+
+	clamped := make([]info.Position, len(path))
+	for i, pos := range path {
+		clamped[i] = gi.ClampToField(pos, margin)
+	}
+	return clamped
+}
+
+// Achieved reports whether the robot is close enough to the final destination.
+// It has no side effects; GetAction clears the stored path on arrival.
+func (m *MoveToPosition) Achieved(gi *info.GameInfo) bool {
+	return m.closeEnoughToGoal(gi)
 }
 
 func (m *MoveToPosition) String() string {
+	if m == nil {
+		return "MoveToPosition: <nil>"
+	}
+	if m.gi == nil {
+		return fmt.Sprintf("MoveToPosition: dest%v", m.final_destination)
+	}
 	currPos, _ := m.gi.State.GetTeam(m.team)[m.id].GetPosition()
 	return fmt.Sprintf("MoveToPosition: dist%f", pathplanner.DistanceBetween(currPos, m.final_destination))
 }
@@ -194,7 +286,7 @@ func (m *MoveToPosition) pickLookAheadTarget(myPos info.Position, obstacles []pa
 	path := m.path
 	last := path[len(path)-1]
 	if pathplanner.DistanceBetween(myPos, last) < m.rrtConfig.WaypointThreshold &&
-		pathplanner.IsPathClear(myPos, last, obstacles, pathplanner.MotionRadius) {
+		pathplanner.IsPathClear(myPos, last, obstacles, pathplanner.PathClearanceMargin) {
 		out := last
 		out.Z = myPos.Z
 		out.Angle = myPos.Angle

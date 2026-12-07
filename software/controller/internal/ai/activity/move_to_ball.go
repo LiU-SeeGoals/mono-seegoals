@@ -1,16 +1,18 @@
-package ai
+package activity
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/LiU-SeeGoals/controller/internal/action"
 	"github.com/LiU-SeeGoals/controller/internal/info"
-	. "github.com/LiU-SeeGoals/controller/internal/logger"
+	"github.com/LiU-SeeGoals/controller/internal/logger"
 )
 
 type MoveToBall struct {
 	GenericComposition
 	// MovementComposition
+	move *MoveToPosition // inner move of the last frame
 }
 
 func (m *MoveToBall) String() string {
@@ -27,35 +29,72 @@ func NewMoveToBall(team info.Team, id info.ID) *MoveToBall {
 }
 
 func (m *MoveToBall) GetAction(gi *info.GameInfo) action.Action {
-	ballPos, err := gi.State.GetBall().GetEstimatedPosition()
+	robot := gi.State.GetRobot(m.id, m.team)
+	robotPos, err := robot.GetPosition()
 	if err != nil {
-		Logger.Errorf("Position retrieval failed - Ball: %v\n", err)
+		logger.Logger.Errorf("Position retrieval failed - Robot: %v\n", err)
 		return NewStop(m.id).GetAction(gi)
 	}
 
-	robotPos, err := gi.State.GetRobot(m.id, m.team).GetPosition()
-	if err != nil {
-		Logger.Errorf("Position retrieval failed - Robot: %v\n", err)
-		return NewStop(m.id).GetAction(gi)
-	}
-
+	ballPos := PredictedBallPos(gi, ballLookaheadSec)
 	angleToBall := robotPos.AngleToPosition(ballPos)
+	headingErr := math.Abs(info.NormalizeAngleDelta(angleToBall, robotPos.Angle))
+	captureTarget := info.Position{
+		X: ballPos.X + 1000*math.Cos(angleToBall),
+		Y: ballPos.Y + 1000*math.Sin(angleToBall),
+	}
+	approachReady := captureApproachReady(robotPos, ballPos, captureTarget, headingErr)
+	captureReady := capturePoseReady(robotPos, ballPos, captureTarget, headingErr)
+
+	dribblerPos := robot.DribblerPos()
+	forward, lateral, ok := robot.BallLocalOffset(ballPos)
+	ballCentered := ok && math.Abs(lateral) < info.KickCenterTolerance
+	ballHeldInMouth := ok && kickBallHeldInMouth(dribblerPos.Dist2d(ballPos), forward, lateral, headingErr)
+
+	// Target the standoff point in front of the ball on our side, never the
+	// ball itself; the margin only closes once the kicker points at the ball.
+	margin := captureOrbitMargin(headingErr, approachReady, !ballCentered)
+	dist := kickerStandoffDist(margin)
+	target := info.Position{
+		X:     ballPos.X - dist*math.Cos(angleToBall),
+		Y:     ballPos.Y - dist*math.Sin(angleToBall),
+		Angle: angleToBall,
+	}
 
 	dribble := false
-	if ballPos.Distance(robotPos) < 120 {
+	if ballCentered && (ballHeldInMouth || (dribblerPos.Dist2d(ballPos) < 120 && headingErr < 2*roughAngleTolerance && approachReady)) {
 		dribble = true
 	}
 
-	target := info.Position{X: ballPos.X, Y: ballPos.Y, Z: 0, Angle: angleToBall}
-	move := NewMoveToPosition(m.team, m.id, target)
+	move := continueMove(m.move, m.team, m.id, target)
+	m.move = move
 	move.AvoidBall(false)
 	moveAction := move.GetMoveToAction(gi)
 	moveAction.Dest.Angle = angleToBall
+	printCaptureDebug(
+		"move-to-ball",
+		m.team,
+		m.id,
+		robot,
+		robotPos,
+		ballPos,
+		captureTarget,
+		moveAction.Dest,
+		headingErr,
+		captureReady,
+		ballCentered,
+		dribble,
+		0,
+		margin,
+	)
 	act := action.MoveTo{
-		Id:   int(m.id),
-		Team: m.team,
-		Pos:  robotPos,
-		Dest: moveAction.Dest,
+		Id:                  int(m.id),
+		Team:                m.team,
+		Pos:                 robotPos,
+		Dest:                moveAction.Dest,
+		AllowOutsideField:   moveAction.AllowOutsideField,
+		AllowBehindGoalLine: moveAction.AllowBehindGoalLine,
+		AllowGoalArea:       moveAction.AllowGoalArea,
 
 		Dribble: dribble,
 		// Visualization only: keep the planned path without changing motion behavior.
@@ -71,4 +110,11 @@ func (m *MoveToBall) Achieved(gi *info.GameInfo) bool {
 
 func (m *MoveToBall) GetID() info.ID {
 	return m.id
+}
+
+// ContinueFrom keeps the previous frame's inner move.
+func (m *MoveToBall) ContinueFrom(previous Activity) {
+	if prev, ok := previous.(*MoveToBall); ok && prev != nil && prev != m && prev.team == m.team && prev.id == m.id {
+		m.move = prev.move
+	}
 }

@@ -3,82 +3,59 @@ package ai
 import (
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/LiU-SeeGoals/controller/internal/action"
-	ai "github.com/LiU-SeeGoals/controller/internal/ai/activity"
+	"github.com/LiU-SeeGoals/controller/internal/ai/activity"
+	"github.com/LiU-SeeGoals/controller/internal/config"
 	"github.com/LiU-SeeGoals/controller/internal/helper"
 	"github.com/LiU-SeeGoals/controller/internal/info"
-	. "github.com/LiU-SeeGoals/controller/internal/logger"
+	"github.com/LiU-SeeGoals/controller/internal/logger"
 )
 
 type activityExecutor struct {
-	team             info.Team
-	incomingGameInfo <-chan info.GameInfo
-	outgoingActions  chan<- []action.Action
-	activities       *[info.TEAM_SIZE]ai.Activity // <-- pointer to a slice
-	activity_lock    *sync.Mutex                  // shared mutex for synchronization
+	activities   *[info.TEAM_SIZE]activity.Activity
+	activityLock *sync.Mutex
+	constraints  motionConstraints
+	frameMonitor *helper.FrameSkipMonitor
 }
 
-func NewActivityExecutor() *activityExecutor {
-	return &activityExecutor{}
-}
-
-func (fb *activityExecutor) Init(
-	incoming <-chan info.GameInfo,
-	activities *[info.TEAM_SIZE]ai.Activity,
-	lock *sync.Mutex,
-	outgoing chan<- []action.Action,
-	team info.Team,
-) {
-	fb.incomingGameInfo = incoming
-	fb.outgoingActions = outgoing
-	fb.team = team
-	fb.activity_lock = lock
-
-	// Store the pointer directly
-	fb.activities = activities
-
-	go fb.Run()
-}
-
-func (fb *activityExecutor) Run() {
-	for {
-		gameInfo := <-fb.incomingGameInfo
-		tickStart := time.Now()
-
-		// Make a snapshot of current activities under lock
-		fb.activity_lock.Lock()
-		var activitiesCopy [info.TEAM_SIZE]ai.Activity
-		copy(activitiesCopy[:], (*fb.activities)[:])
-		fb.activity_lock.Unlock()
-
-		var actions []action.Action
-		var i info.ID
-		for i = 0; i < info.TEAM_SIZE; i++ { // Loop through all activities
-			if activitiesCopy[i] == nil {
-				continue
-			} // Skip nil activities
-
-			if activitiesCopy[i].Achieved(&gameInfo) { // If achieved, log it but let planner handle lifecycle
-				Logger.Info(fmt.Sprintf("Activity achieved: %v ", activitiesCopy[i]))
-				// Don't clear the activity - let the planner detect achievement and transition states
-				actions = append(actions, activitiesCopy[i].GetAction(&gameInfo))
-			} else { // Otherwise, get an action
-				Logger.Info(fmt.Sprintf("Activity running: %v", activitiesCopy[i]))
-				actions = append(actions, activitiesCopy[i].GetAction(&gameInfo))
-			}
-		}
-
-		for _, action := range actions {
-			if action != nil {
-				// fmt.Println(fmt.Sprintf("Action: %v", action))
-			}
-		}
-
-		// Send actions
-		fb.outgoingActions <- actions
-
-		helper.PaceLoop(tickStart, helper.ExecutorLoopPeriod, "activity_executor")
+func newActivityExecutor(team info.Team, activities *[info.TEAM_SIZE]activity.Activity, lock *sync.Mutex) *activityExecutor {
+	fb := &activityExecutor{
+		activities:   activities,
+		activityLock: lock,
+		constraints: motionConstraints{
+			team:                   team,
+			restrictToOpponentHalf: restrictsTeamToOpponentHalf(config.RestrictToOpponentHalfTeam(), team),
+		},
+		frameMonitor: helper.NewFrameSkipMonitor(fmt.Sprintf("%s activity_executor", team)),
 	}
+	if fb.constraints.restrictToOpponentHalf {
+		logger.Logger.Warnf("%v robots are restricted to the opponent half", team)
+	}
+	return fb
+}
+
+// execute turns the current activities into rule-checked actions, in robot
+// ID order.
+func (fb *activityExecutor) execute(gi *info.GameInfo) []action.Action {
+	fb.frameMonitor.Observe(gi.VisionFrame())
+
+	// HALT is a hard safety boundary: an old kick activity must never produce
+	// a command from a halted frame.
+	if actions, halted := fb.constraints.beginFrame(gi); halted {
+		return actions
+	}
+
+	fb.activityLock.Lock()
+	current := *fb.activities
+	fb.activityLock.Unlock()
+
+	actions := make([]action.Action, 0, info.TEAM_SIZE)
+	for _, act := range current {
+		if act == nil {
+			continue
+		}
+		actions = append(actions, fb.constraints.apply(act.GetAction(gi), gi))
+	}
+	return actions
 }

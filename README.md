@@ -14,11 +14,13 @@ Here follows a short description of the systems:
 ./software/GameViewer/      - A website that displays the current gamestate.
 ./software/controller/      - The software that plans/execute plans for the robots.
 ./sotware/proto-messages/   - The definition of our protbuf messages.
-./software/ssl-vision/      - Forked software from the SSL league, it parses camera data which our controller uses to plan.
+./software/ssl-vision-processor/ - Camera vision (TIGERs vision processor + our launcher), runs on the host.
 ```
 
 ## Quickstart Guide
 Follow these steps to get started developing!
+
+On Windows, read the [Windows setup guide](WINDOWS.md) first.
 
 ### Dependencies
 1. Make sure you have git installed by running `git -v` in your terminal. You'll see something similar to `git version 2.52.0`.
@@ -50,7 +52,7 @@ export PATH="$PATH:PATH_TO_MONO_SEEGOALS_REPOSITORY"
 
 If you're not using bash, then update the corresponding *rc* file for your shell (if you're unsure what you're using, you're using bash).
 
-3. Then restart your shell and you should have all commands available needed to continue, test by writing `sg-start --help` from your home folder, you should see the text `as if...` printed in your terminal.
+3. Then restart your shell and you should have all commands available needed to continue. Test by writing `sg-start --help` from your home folder; it should list the available configurations.
 
 ### Running the project (simulation)
 The command `sg-start` is used to start different environments for developing, you can see all available setups by simply running `sg-start` from anywhere.
@@ -59,14 +61,24 @@ Once you've started the correct environment, you can edit the corresponding syst
 
 The command `sg-enter` can be used to enter a specific systems docker container. When you've entered a SeeGoals docker container, you should be able to press the up arrow to get the command needed to start that system.
 
+#### Playing against TIGERs AI
+
+`sg-start` includes modes for SeeGoals Blue vs TIGERs AI Yellow and SeeGoals Yellow vs TIGERs AI Blue. Both AIs use the existing ER-Force simulator and SSL game controller.
+
+The first time either mode is selected, `sg-start` automatically clones a local [Sumatra](https://github.com/TIGERs-Mannheim/Sumatra) checkout to `../../Sumatra` relative to the `docker` directory. Set `SUMATRA_DIR` to use another location. It then builds the local `seegoals-tiger-ai` image and can take several minutes. Later launches use Docker's build cache.
+
 Please see the `README.md` files in the different system folders for more information on how to develop for that system.
 
 ### Running the project live
 If you want to try out the project on the field in the lab, then:
 
 1. Make sure the basestation is powered up and connected to the switch that fetdatorn is connected to.
-2. From fetdatorn, run the fetdatorn configuration available on `sg-start`, press up arrow and run the controller program.
+2. From fetdatorn, run `sg-start --vision-processor` (the fetdatorn configuration in the menu), press up arrow and run the controller program.
 3. Go to our [GameViewer](http://localhost:5173) from fetdatorn to see that everything seems to work.
+
+Vision comes from `software/ssl-vision-processor`, which runs on the host. Build
+it once as described in the [scripts startup guide](scripts/README.md).
+`sg-kill` stops both the processor service and the containers.
 
 Debugging:
 - Check that the `BASESTATION_ADDR` within `./environment.ini` is the same as the address the basesation reports `sg-fw serial /dev/serial/by-id/BASESATION_ID`.

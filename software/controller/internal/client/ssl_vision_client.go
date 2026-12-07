@@ -6,7 +6,8 @@ import (
 
 	"github.com/LiU-SeeGoals/controller/internal/helper"
 	"github.com/LiU-SeeGoals/controller/internal/info"
-	. "github.com/LiU-SeeGoals/controller/internal/logger"
+	"github.com/LiU-SeeGoals/controller/internal/logger"
+	"github.com/LiU-SeeGoals/controller/internal/vision"
 	"github.com/LiU-SeeGoals/proto_go/ssl_vision"
 	"google.golang.org/protobuf/proto"
 )
@@ -14,6 +15,7 @@ import (
 const (
 	// Read buffer size
 	READ_BUFFER_SIZE = 8192
+	visionQueueSize  = 16
 )
 
 // SSL Vision receiver
@@ -62,14 +64,14 @@ func (r *SSLConnection) Receive(packetChan chan *ssl_vision.SSL_WrapperPacket) {
 	for {
 		sz, err := r.conn.Read(r.buff)
 		if err != nil {
-			Logger.Errorf("Unable to receive packet: %v", err)
+			logger.Logger.Errorf("Unable to receive packet: %v", err)
 			continue
 		}
 
 		packet := &ssl_vision.SSL_WrapperPacket{}
 		err = proto.Unmarshal(r.buff[:sz], packet)
 		if err != nil {
-			Logger.Errorf("Unable to unmarshal packet: %v", err)
+			logger.Logger.Errorf("Unable to unmarshal packet: %v", err)
 			continue
 		}
 		helper.NB_Send[ssl_vision.SSL_WrapperPacket](packetChan, packet)
@@ -79,19 +81,25 @@ func (r *SSLConnection) Receive(packetChan chan *ssl_vision.SSL_WrapperPacket) {
 type SSLVisionClient struct {
 	ssl         *SSLConnection
 	ssl_channel chan *ssl_vision.SSL_WrapperPacket
+	ballFilter  vision.BallFilter
 }
 
-func unpack(packet *ssl_vision.SSL_WrapperPacket, gi *info.GameInfo, play_time int64) {
+func unpack(packet *ssl_vision.SSL_WrapperPacket, gi *info.GameInfo, play_time int64, bf *vision.BallFilter) {
 	detect := packet.GetDetection()
+	gi.AdvanceVisionFrame()
 	gi.State.SetMessageReceivedTime(play_time)
+	rememberVisionMask(gi)
 
 	for _, robot := range detect.GetRobotsBlue() {
 		x := float64(robot.GetX())
 		y := float64(robot.GetY())
 		angle := float64(robot.GetOrientation())
 		//fmt.Println("Robot", robot.GetRobotId(), "x:", x, "y:", y, "angle:", angle)
+		if visionMasked(gi, x) {
+			continue
+		}
 
-		gi.State.SetBlueRobot(robot.GetRobotId(), x, y, angle, play_time)
+		gi.State.SetRobotFromVision(info.Blue, robot.GetRobotId(), info.Position{X: x, Y: y, Angle: angle}, play_time, detect.GetTCapture())
 	}
 
 	for _, robot := range detect.GetRobotsYellow() {
@@ -99,21 +107,19 @@ func unpack(packet *ssl_vision.SSL_WrapperPacket, gi *info.GameInfo, play_time i
 		x := float64(robot.GetX())
 		y := float64(robot.GetY())
 		angle := float64(robot.GetOrientation())
-		gi.State.SetYellowRobot(robot.GetRobotId(), x, y, angle, play_time)
+		if visionMasked(gi, x) {
+			continue
+		}
+		gi.State.SetRobotFromVision(info.Yellow, robot.GetRobotId(), info.Position{X: x, Y: y, Angle: angle}, play_time, detect.GetTCapture())
 
 	}
 
-	// TOOD: Here we loop over all balls, setting the one last in the list
-	// meaning error balls have 100% chance of fing it up!
-	if detect.GetBalls() != nil {
-		for _, ball := range detect.GetBalls() {
-			//fmt.Println("Ball", ball.GetX(), ball.GetY(), ball.GetZ())
-			x := float64(ball.GetX())
-			y := float64(ball.GetY())
-			z := float64(ball.GetZ())
+	if ball := bf.Filter(unmaskedBalls(gi, detect.GetBalls()), play_time); ball != nil {
+		x := float64(ball.GetX())
+		y := float64(ball.GetY())
+		z := float64(ball.GetZ())
 
-			gi.State.SetBall(x, y, z, play_time)
-		}
+		gi.State.SetBall(x, y, z, play_time)
 	}
 
 	gi.State.SetValid(true)
@@ -132,7 +138,7 @@ func (receiver *SSLVisionClient) handlePacket(packet *ssl_vision.SSL_WrapperPack
 		return
 	}
 
-	unpack(packet, gi, play_time)
+	unpack(packet, gi, play_time, &receiver.ballFilter)
 }
 
 func (receiver *SSLVisionClient) UpdateGameInfo(gi *info.GameInfo, play_time int64) {
@@ -151,7 +157,9 @@ func (receiver *SSLVisionClient) Connect() {
 }
 
 func NewSSLVisionClient(sslReceiverAddress string) *SSLVisionClient {
-	ssl_channel := make(chan *ssl_vision.SSL_WrapperPacket, 1)
+	// Room for one packet per camera (and geometry) between control ticks;
+	// NB_Send drops the oldest only if the loop falls far behind.
+	ssl_channel := make(chan *ssl_vision.SSL_WrapperPacket, visionQueueSize)
 	receiver := &SSLVisionClient{
 		ssl:         NewSSLConnection(sslReceiverAddress),
 		ssl_channel: ssl_channel,

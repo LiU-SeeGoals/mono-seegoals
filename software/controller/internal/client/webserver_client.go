@@ -10,7 +10,9 @@ import (
 
 	"github.com/LiU-SeeGoals/controller/internal/action"
 	"github.com/LiU-SeeGoals/controller/internal/config"
-	. "github.com/LiU-SeeGoals/controller/internal/logger"
+	"github.com/LiU-SeeGoals/controller/internal/debugstate"
+	"github.com/LiU-SeeGoals/controller/internal/info"
+	"github.com/LiU-SeeGoals/controller/internal/logger"
 	"github.com/gorilla/websocket"
 )
 
@@ -56,12 +58,12 @@ func startWebServer() {
 	http.HandleFunc("/ws", webserverInstance.handleGameStateRequest)
 	go func() {
 		if err := http.ListenAndServe(config.GetGameViewerPort(), nil); err != nil {
-			Logger.Errorw("Webserver stopped", "error", err)
+			logger.Logger.Errorw("Webserver stopped", "error", err)
 		}
 	}()
 	go webserverInstance.sendGameState()
 	fmt.Println("Gameviewer socket online at", config.GetGameViewerPort())
-	Logger.Info("Webserver online at", config.GetGameViewerPort())
+	logger.Logger.Info("Webserver online at", config.GetGameViewerPort())
 }
 
 func (server *WebServer) getUpgrader() *websocket.Upgrader {
@@ -168,14 +170,22 @@ func (server *WebServer) removeConnection(ws *websocket.Conn) {
 // and the functions under handles all of it so multiple instances are not created
 
 func actionsToJson(actions []action.Action) []byte {
-	actionDTOs := make([]action.ActionDTO, 0, len(actions))
-	for _, action := range actions {
-		actionDTOs = append(actionDTOs, action.ToDTO())
+	actionDTOs := make([]ActionDTO, 0, len(actions))
+	for _, a := range actions {
+		dto := actionDTO(a)
+		if dto.Team != 0 {
+			dto.Role = debugstate.GetRobotRole(info.Team(dto.Team), info.ID(dto.Id))
+		}
+		actionDTOs = append(actionDTOs, dto)
 	}
 
-	output, err := json.Marshal(actionDTOs)
+	output, err := json.Marshal(GameViewerActionPacket{
+		Actions:    actionDTOs,
+		RobotRoles: debugstate.SnapshotRobotRoles(),
+		VisionMask: currentVisionMask(),
+	})
 	if err != nil {
-		Logger.Error("The action packet could not be marshalled to JSON.")
+		logger.Logger.Error("The action packet could not be marshalled to JSON.")
 	}
 	return output
 }
@@ -197,6 +207,20 @@ func GetAllIncoming() []GameViewerCommand {
 }
 
 // Returns a list of all new incoming actions
+// TakeCommandFor returns and consumes the pending command for team. A
+// command addressed to the other team stays queued for that team's planner.
+func TakeCommandFor(commandName string, team int) *GameViewerCommand {
+	webserver := getInstance()
+	webserver.receivedDataMutex.Lock()
+	defer webserver.receivedDataMutex.Unlock()
+	command, ok := webserver.dataLookup[commandName]
+	if !ok || (command.Team != 0 && command.Team != team) {
+		return nil
+	}
+	delete(webserver.dataLookup, commandName)
+	return command
+}
+
 func GetCommand(commandName string) *GameViewerCommand {
 	webserver := getInstance()
 	webserver.receivedDataMutex.Lock()
@@ -229,5 +253,13 @@ type GameViewerCommand struct {
 	X           int32  `json:"x"`
 	Y           int32  `json:"y"`
 	Id          int    `json:"Id"`
-	Type        string `json:"Type"`
+	// Team is the robot's team (1 yellow, 2 blue); 0 means any team.
+	Team int    `json:"Team,omitempty"`
+	Type string `json:"Type"`
+}
+
+type GameViewerActionPacket struct {
+	Actions    []ActionDTO               `json:"Actions"`
+	RobotRoles []debugstate.RobotRoleDTO `json:"RobotRoles"`
+	VisionMask *VisionMaskDTO            `json:"VisionMask,omitempty"`
 }

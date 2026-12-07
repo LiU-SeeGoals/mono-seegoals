@@ -105,13 +105,15 @@ func (receiver *SSLRefereeClient) handlePacket(packet *gc.Referee, ok bool, gi *
 	// 	return
 	// }
 
-	gi.Status.SetGameEvent(
+	gi.Status.SetGameEventWithActionTimeAndDesignatedPosition(
 		info.RefCommand(packet.GetCommand().Number()),
 		packet.GetCommandTimestamp(),
 		float64(packet.GetDesignatedPosition().GetX()),
 		float64(packet.GetDesignatedPosition().GetY()),
-		info.RefCommand(packet.GetNextCommand().Number()),
-		packet.GetCurrentActionTimeRemaining())
+		packet.DesignatedPosition != nil,
+		nextRefCommand(packet),
+		packet.GetCurrentActionTimeRemaining(),
+		packet.CurrentActionTimeRemaining != nil)
 
 	gi.Status.SetGameStatus(info.GameStage(packet.GetStage().Number()),
 		info.MatchType(packet.GetMatchType().Number()),
@@ -164,6 +166,13 @@ func (receiver *SSLRefereeClient) handlePacket(packet *gc.Referee, ok bool, gi *
 		packet.Blue.GetBallPlacementFailuresReached(),
 		packet.Blue.GetBotSubstitutionAllowed(),
 	)
+}
+
+func nextRefCommand(packet *gc.Referee) info.RefCommand {
+	if packet == nil || packet.NextCommand == nil {
+		return info.UNINITIALIZED
+	}
+	return info.RefCommand(packet.GetNextCommand().Number())
 }
 
 // Test printing out packets

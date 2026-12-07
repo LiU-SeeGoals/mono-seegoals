@@ -204,7 +204,7 @@ UINT COM_ParsePacket(NX_PACKET* packet, PACKET_TYPE packet_type)
         int length = packet->nx_packet_append_ptr - packet->nx_packet_prepend_ptr;
 
         if (length != ROBOT_COMMAND_SIZE) {
-            LOG_ERROR("Invalid robot command packet size: %d (expected %d)\r\n", 
+            LOG_ERROR("Invalid robot command packet size: %d (expected %d)\r\n",
                       length, ROBOT_COMMAND_SIZE);
             ret = NX_INVALID_PACKET;
             return ret;

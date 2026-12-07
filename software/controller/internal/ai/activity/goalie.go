@@ -1,4 +1,4 @@
-package ai
+package activity
 
 import (
 	"fmt"
@@ -8,26 +8,36 @@ import (
 	"github.com/LiU-SeeGoals/controller/internal/info"
 )
 
-// Constants for goalie positioning
 const (
-	// Goalie position constraints - these will be adjusted based on team half
-	GOALIE_LINE_WIDTH = 1000 // Width of the goalie's movement range (500 to each side)
-	// GOALIE_DIST_FROM_CENTER = 5500 // Distance from center to goalie line
-	GOALIE_DIST_FROM_CENTER = 4000 // Distance from center to goalie line
-	GOAL_BEHIND_DIST        = 4300 // Distance from center to position behind the goal
-	BALL_JITTER_DISTANCE    = 1.0
-	SHOT_THREAT_DISTANCE    = 350.0
+	goalieForwardPenaltyAreaFraction = 0.5
+	BALL_JITTER_DISTANCE             = 1.0
+	SHOT_THREAT_DISTANCE             = 350.0
 )
+
+type goalieMovementBounds struct {
+	goalLineX     float64
+	goalSign      float64
+	arcRadius     float64
+	goalHalfWidth float64
+}
 
 type Goalie struct {
 	GenericComposition
 	team info.Team
 	id   info.ID
 	Activity
+	move *MoveToPosition // inner move of the last frame
 }
 
 func (g *Goalie) String() string {
 	return fmt.Sprintf("Goalie(%d, %d)", g.team, g.id)
+}
+
+// ContinueFrom keeps the previous frame's inner move.
+func (g *Goalie) ContinueFrom(previous Activity) {
+	if prev, ok := previous.(*Goalie); ok && prev != nil && prev != g && prev.team == g.team && prev.id == g.id {
+		g.move = prev.move
+	}
 }
 
 // NewGoalie creates a new Goalie struct.
@@ -43,75 +53,147 @@ func NewGoalie(team info.Team, id info.ID) *Goalie {
 }
 
 func (g *Goalie) GetAction(gi *info.GameInfo) action.Action {
+	bounds, ok := newGoalieMovementBounds(gi, g.team)
+	if !ok {
+		return &action.Stop{Id: int(g.id)}
+	}
+
 	ball := gi.State.GetBall()
 
 	// Current ball position
 	ballPos, err := ball.GetEstimatedPosition()
 	if err != nil {
-		fmt.Println("Error getting ball position:", err)
-		return NewMoveToPosition(g.team, g.id, info.Position{X: 0, Y: 0}).GetAction(gi)
+		// No ball yet: hold in front of our goal, never at midfield.
+		hold := gi.OwnGoalCenter(g.team)
+		hold.X -= gi.OwnHalfXSign(g.team) * goalieNoBallHoldInset
+		move := NewMoveToPosition(g.team, g.id, hold)
+		move.AvoidGoallines(false)
+		return move.GetAction(gi)
 	}
 
-	// Determine which half we're defending
-	isBlueTeam := g.team == info.Blue
-	isBlueOnPositiveHalf := gi.Status.GetBlueTeamOnPositiveHalf()
-	isDefendingPositiveHalf := (isBlueTeam && isBlueOnPositiveHalf) || (!isBlueTeam && !isBlueOnPositiveHalf)
-
-	xMultiplier := 1.0
-	if !isDefendingPositiveHalf {
-		xMultiplier = -1.0
-	}
-	// Follow the ball in X, but never leave the allowed goalie X interval.
-	goalLineX := xMultiplier * GOALIE_DIST_FROM_CENTER
-	behindLimitX := xMultiplier * GOAL_BEHIND_DIST
-	targetX := ballPos.X
-	minX := math.Min(goalLineX, behindLimitX)
-	maxX := math.Max(goalLineX, behindLimitX)
-	if targetX < minX {
-		targetX = minX
-	} else if targetX > maxX {
-		targetX = maxX
-	}
-	goalieX := targetX
-	goalSize := 800.0
-	goalieY := ballPos.Y
+	// Cover the angle between the ball and both posts. This is the normal
+	// blocking line used when no reliable shot trajectory is available.
+	positionToCover := ballPos
+	goalTargetY := goalBisectionY(ballPos, bounds)
 
 	// If an opponent has the ball, or is still close enough to be the likely shooter,
 	// predict where they are aiming on our goal line.
 	if shooter := threateningOpponent(gi, g.team, ballPos); shooter != nil {
 		if oppPos, err := shooter.GetPosition(); err == nil {
-			if yHit, ok := predictShotY(oppPos, goalieX, goalSize, ballPos.Y); ok {
-				goalieY = yHit
+			if yHit, ok := predictShotY(oppPos, bounds.goalLineX, bounds.goalHalfWidth, goalTargetY); ok {
+				positionToCover = oppPos
+				goalTargetY = yHit
 			}
 		}
-	} else if yHit, ok := predictBallPathY(ball, goalieX, goalSize); ok {
+	} else if yHit, ok := predictBallPathY(ball, bounds.goalLineX, bounds.goalHalfWidth); ok {
 		// Otherwise, predict the ball trajectory when it is already moving toward our goal.
-		goalieY = yHit
+		goalTargetY = yHit
 	}
 
-	if goalieY > goalSize {
-		goalieY = goalSize
-	} else if goalieY < -goalSize {
-		goalieY = -goalSize
-	}
-
-	goaliePos := info.Position{X: goalieX, Y: goalieY, Z: 0.0, Angle: 0.0}
+	goaliePos := positionOnGoalieArc(bounds, positionToCover, goalTargetY)
 
 	myRobotPos, _ := gi.State.GetTeam(g.team)[g.id].GetPosition()
-	lookAtBall := myRobotPos.AngleToPosition(ballPos)
+	goaliePos.Angle = myRobotPos.AngleToPosition(ballPos)
 
-	//move := NewMoveToPosition(g.team, g.id, goaliePos)
-	act := action.MoveTo{}
-	act.Id = int(g.id)
-	act.Team = g.team
-	act.Pos = myRobotPos
-	act.Dest = goaliePos
-	act.Dest.Angle = lookAtBall
-	act.Dribble = false
+	move := continueMove(g.move, g.team, g.id, goaliePos)
+	g.move = move
+	// The keeper must be able to enter its defense area. Disabling goal-line
+	// obstacles still leaves robot and restart-ball obstacles enabled in RRT.
+	move.AvoidGoallines(false)
+	move.SetUseRRT(goalieShouldUseRRT(gi))
+	return move.GetAction(gi)
+}
 
-	return &act
+// goalieNoBallHoldInset is how far in front of the goal line the keeper
+// waits before any ball has been seen.
+const goalieNoBallHoldInset = 300.0
 
-	//return move.GetAction(gi)
+func newGoalieMovementBounds(gi *info.GameInfo, team info.Team) (goalieMovementBounds, bool) {
+	if gi == nil {
+		return goalieMovementBounds{}, false
+	}
+
+	geometry, ok := gi.FieldGeometry()
+	if !ok || geometry.GoalWidth <= 0 || geometry.GoalDepth <= 0 {
+		return goalieMovementBounds{}, false
+	}
+
+	goalSign := gi.OwnHalfXSign(team)
+	goalLineX := goalSign * geometry.Length / 2
+	forwardInset := geometry.PenaltyAreaDepth * goalieForwardPenaltyAreaFraction
+	if forwardInset <= 0 {
+		forwardInset = geometry.GoalDepth
+	}
+	goalHalfWidth := geometry.GoalWidth / 2
+
+	return goalieMovementBounds{
+		goalLineX:     goalLineX,
+		goalSign:      goalSign,
+		arcRadius:     math.Max(forwardInset, goalHalfWidth),
+		goalHalfWidth: goalHalfWidth,
+	}, true
+}
+
+// goalBisectionY returns the point where the angle bisector from the threat
+// intersects the goal mouth. It balances the visible angle to both posts.
+func goalBisectionY(threat info.Position, bounds goalieMovementBounds) float64 {
+	upperPost := info.Position{X: bounds.goalLineX, Y: bounds.goalHalfWidth}
+	lowerPost := info.Position{X: bounds.goalLineX, Y: -bounds.goalHalfWidth}
+	distanceToUpper := threat.Dist2d(upperPost)
+	distanceToLower := threat.Dist2d(lowerPost)
+	distanceSum := distanceToUpper + distanceToLower
+	if distanceSum < 1e-6 {
+		return 0
+	}
+
+	return bounds.goalHalfWidth * (distanceToLower - distanceToUpper) / distanceSum
+}
+
+// positionOnGoalieArc intersects the line from a point in the goal mouth to
+// the threat with the keeper's goal-centered arc. The result is constrained to
+// the field-facing part of the arc and between the posts.
+func positionOnGoalieArc(bounds goalieMovementBounds, threat info.Position, goalTargetY float64) info.Position {
+	goalTargetY = math.Max(-bounds.goalHalfWidth, math.Min(bounds.goalHalfWidth, goalTargetY))
+
+	dx := threat.X - bounds.goalLineX
+	dy := threat.Y - goalTargetY
+	a := dx*dx + dy*dy
+	if a < 1e-6 {
+		return info.Position{
+			X: bounds.goalLineX - bounds.goalSign*bounds.arcRadius,
+		}
+	}
+
+	// The line starts inside (or on) the arc. Select its first intersection
+	// while travelling from the goal mouth toward the threat.
+	b := 2 * goalTargetY * dy
+	c := goalTargetY*goalTargetY - bounds.arcRadius*bounds.arcRadius
+	discriminant := math.Max(0, b*b-4*a*c)
+	t1 := (-b - math.Sqrt(discriminant)) / (2 * a)
+	t2 := (-b + math.Sqrt(discriminant)) / (2 * a)
+	t := t2
+	if t1 >= -1e-9 {
+		t = math.Max(0, t1)
+	} else if t2 < 0 {
+		t = 0
+	}
+
+	y := goalTargetY + t*dy
+	y = math.Max(-bounds.goalHalfWidth, math.Min(bounds.goalHalfWidth, y))
+	xInset := math.Sqrt(math.Max(0, bounds.arcRadius*bounds.arcRadius-y*y))
+
+	return info.Position{
+		X: bounds.goalLineX - bounds.goalSign*xInset,
+		Y: y,
+	}
+}
+
+func goalieShouldUseRRT(gi *info.GameInfo) bool {
+	if gi == nil || gi.Status == nil {
+		return false
+	}
+	gameEvent := gi.Status.GetGameEvent()
+	return gameEvent != nil && !gameEvent.BallInPlay
 }
 
 // Achieved returns whether this action is "complete".
@@ -124,8 +206,8 @@ func (m *Goalie) GetID() info.ID {
 	return m.id
 }
 
-//Predict the opponent while oppponent is close enough to the ball
-//Returns the opponent that should be treated as the ball possessor
+// Predict the opponent while oppponent is close enough to the ball
+// Returns the opponent that should be treated as the ball possessor
 func threateningOpponent(gi *info.GameInfo, team info.Team, ballPos info.Position) *info.Robot {
 	ball := gi.State.GetBall()
 	if poss := ball.GetPossessor(); poss != nil && poss.GetTeam() != team {
