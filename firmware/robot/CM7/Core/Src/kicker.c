@@ -197,11 +197,6 @@ void KICKER_ChargeStopForced(int status)
 
 void KICKER_KickStartSpeed()
 {
-    if (!charged)
-    {
-        LOG_DEBUG("Not yet fully charged\r\n");
-        return;
-    }
 
     if (charging)
     {
@@ -250,7 +245,7 @@ void KICKER_KickStop()
     // Stop kick on high, both chipper and straight
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(KICKER_DISCHARGE1_GPIO_Port, KICKER_DISCHARGE1_Pin, GPIO_PIN_SET);
-    LOG_DEBUG("Kicking stop\r\n");
+    LOG_INFO("Kicking stop\r\n");
     HAL_TIM_Base_Stop_IT(htim_kicker_kick);
     kicking = false;
     kick_on_IR_break = false;
