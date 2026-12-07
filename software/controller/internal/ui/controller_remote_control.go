@@ -205,13 +205,13 @@ func runControllerLoop(
 
 		if lbPressed && !lastLB {
 
-			fmt.Println("Kick (speed 0)")
+			fmt.Println("Kick 2 m/s")
 
 			c.SendActions(
 				[]action.Action{
 					&action.Kick{
 						Id:        robotID,
-						KickSpeed: 0,
+						KickSpeed: 2,
 					},
 				},
 			)
@@ -226,13 +226,13 @@ func runControllerLoop(
 
 		if rbPressed && !lastRB {
 
-			fmt.Println("Kick (speed 1)")
+			fmt.Println("Kick 4 m/s")
 
 			c.SendActions(
 				[]action.Action{
 					&action.Kick{
 						Id:        robotID,
-						KickSpeed: 1,
+						KickSpeed: 4,
 					},
 				},
 			)
@@ -247,13 +247,13 @@ func runControllerLoop(
 
 		if yPressed && !lastY {
 
-			fmt.Println("Kick chip")
+			fmt.Println("Kick 6 m/s")
 
 			c.SendActions(
 				[]action.Action{
 					&action.Kick{
 						Id:        robotID,
-						KickSpeed: 2,
+						KickSpeed: 6,
 					},
 				},
 			)

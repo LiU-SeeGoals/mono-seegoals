@@ -51,7 +51,7 @@ func actionDTO(a action.Action) ActionDTO {
 	case *action.Stop:
 		return ActionDTO{Action: robot_action.ActionType_STOP_ACTION, Id: a.Id}
 	case *action.Kick:
-		return ActionDTO{Action: robot_action.ActionType_KICK_ACTION, Id: a.Id, PosW: float32(a.KickSpeed)}
+		return ActionDTO{Action: robot_action.ActionType_KICK_ACTION, Id: a.Id, PosW: a.KickSpeed}
 	case *action.Init:
 		return ActionDTO{Action: robot_action.ActionType_INIT_ACTION, Id: a.Id}
 	case *action.Move:

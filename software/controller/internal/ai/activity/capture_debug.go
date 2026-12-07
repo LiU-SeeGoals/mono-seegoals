@@ -44,7 +44,7 @@ func printCaptureDebug(
 	captureReady bool,
 	ballCentered bool,
 	dribble bool,
-	kickSpeed int,
+	kickSpeed float32,
 	margin float64,
 ) {
 	if !captureDebugEnabled {

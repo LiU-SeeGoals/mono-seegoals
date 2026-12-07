@@ -25,12 +25,8 @@ type MoveTo struct {
 
 	Dribble bool
 
-	// KickSpeed arms the kicker when non-zero. On real robots it is the
-	// firmware's kick code; in simulation it is used as m/s unless
-	// SimKickSpeed is set.
-	KickSpeed int
-	// SimKickSpeed is the simulator kick speed in m/s.
-	SimKickSpeed float32
+	// KickSpeed arms the kicker when non-zero: the ball speed in m/s.
+	KickSpeed float32
 	// KickAngle is the simulator chip angle in degrees; zero is a flat kick.
 	KickAngle float32
 	// MinLinearSpeed raises the simulator controller's speed floor (m/s) for
