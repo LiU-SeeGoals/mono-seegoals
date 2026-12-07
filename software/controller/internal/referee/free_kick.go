@@ -1,12 +1,10 @@
 package referee
 
 import (
-	"fmt"
 	"github.com/LiU-SeeGoals/controller/internal/ai"
 	"github.com/LiU-SeeGoals/controller/internal/ai/activity"
 	"github.com/LiU-SeeGoals/controller/internal/frameworks/state_machine"
 	"github.com/LiU-SeeGoals/controller/internal/info"
-	"github.com/LiU-SeeGoals/controller/internal/roles"
 	"github.com/LiU-SeeGoals/controller/internal/rules"
 	"math"
 	"sort"
@@ -15,7 +13,7 @@ import (
 
 type FreeKick struct {
 	RefereeInfo
-	freeKick          *state_machine.StateMachine
+	kick              *activity.KickBall
 	kickerID          info.ID
 	freeKickStart     time.Time
 	kickTaken         bool
@@ -24,23 +22,9 @@ type FreeKick struct {
 	postKickHeadingOK bool
 }
 
-type FreeKickIntent struct {
-	gi   *info.GameInfo
-	team info.Team
-	id   info.ID
-}
-
-func (s *FreeKickIntent) GetTargetPosition() info.Position {
-	return freeKickTargetPosition(s.gi, s.team, kickoffBallPosition(s.gi))
-}
-
-func (s *FreeKickIntent) GetFromPosition() info.Position {
-	return kickoffBallPosition(s.gi)
-}
-
 func (s *FreeKick) Initialize() {
 	s.freeKickStart = s.gi.Now()
-	s.freeKick = nil
+	s.kick = nil
 	s.kickTaken = false
 	s.postKickStart = time.Time{}
 	s.postKickHeading = 0
@@ -50,15 +34,7 @@ func (s *FreeKick) Initialize() {
 	kickerID, ok := selectFreeKickKicker(s.gi, s.team, s.activeRobots, ballPos)
 	if ok {
 		s.kickerID = kickerID
-		kickPrepareName := state_machine.StateName(fmt.Sprintf("KickPrepare ID %d", kickerID))
-		kickName := state_machine.StateName(fmt.Sprintf("Kick ID %d", kickerID))
-		freeKick := FreeKickIntent{gi: s.gi, team: s.team, id: kickerID}
-		prepareKick := &roles.AlignState{Ctx: &freeKick, Gi: s.gi, Team: s.team, RobotId: kickerID, Name: kickPrepareName, ActivityHandler: s.activityHandler, PlanApproach: true}
-		kick := &roles.KickState{Ctx: &freeKick, Gi: s.gi, Team: s.team, RobotId: kickerID, Name: kickName, ActivityHandler: s.activityHandler}
-
-		s.freeKick = state_machine.NewStateMachine(prepareKick)
-		s.freeKick.AddTransition(kickPrepareName, roles.EventAligned, kick)
-		s.freeKick.AddTransition(kickName, roles.EventMisaligned, prepareKick)
+		s.kick = activity.NewKickBall(s.team, kickerID, freeKickTargetPosition(s.gi, s.team, ballPos))
 	}
 }
 
@@ -90,10 +66,10 @@ func (s *FreeKick) Update() state_machine.EventName {
 	}
 
 	if gameEvent.TeamWithPossession == s.team {
-		if s.freeKick != nil {
-			s.freeKick.Update()
+		if s.kick != nil {
+			s.activityHandler.AddActivity(s.kick)
 		}
-		moveRobotsToFreeKickSupportPositions(s.gi, s.activeRobots, s.team, s.activityHandler, s.kickerID, s.freeKick != nil)
+		moveRobotsToFreeKickSupportPositions(s.gi, s.activeRobots, s.team, s.activityHandler, s.kickerID, s.kick != nil)
 	} else {
 		moveRobotsToDefensePosition(s.gi, s.activeRobots, s.team, s.activityHandler)
 	}

@@ -1,0 +1,38 @@
+undefined
+
+Ning et al.~\cite{ning2020} used convolutional neural networks (CNNs) to
+estimate the manufacturing cost of machined parts from their 3D CAD models.
+They compared a pretrained VGG16 network fine-tuned on rendered images of each
+part with a 3D CNN trained on voxelized models. The 3D CNN achieved lower
+errors, which the authors attributed to the fact that voxels represent the
+interior of a part while images only show its surface. The mean absolute
+percentage error (MAPE) decreased as the voxel resolution increased, reaching
+10.02\% at $256^3$. When trained on 400,000 samples at $128^3$, the model
+achieved a MAPE of 6.34\%. The dataset covered more than twelve part types,
+such as shafts, rollers, and pins, and was extended with rotated copies of each
+model. However, the authors did not report how many distinct parts were
+included, and the estimates were not compared with regression models or expert
+estimates. The models also used geometry as their only input, and the authors
+noted that adding machining requirements such as surface roughness and
+dimensional accuracy is left for future work.
+
+In this thesis, cost will be estimated from design attributes that are
+available early in development rather than from voxelized geometry.
+
+\subsection{Evaluating Cost Estimates}
+
+The way the dataset is split into training and test sets affects how reported
+errors should be interpreted. If both sets contain parts of the same types, the
+test error mainly reflects how well a model performs on variations of designs
+similar to those in the training set. Early-stage estimation, however, often
+involves new designs that differ from previously manufactured components. Using
+a single training and test split, as Ning et al.~\cite{ning2020} did, also
+gives no indication of how much the error depends on which components are
+included in the training set.
+
+In this thesis, the models will be evaluated on component families held out
+from training, and both the mean and the spread of the error across
+cross-validation folds will be reported. The estimates will also be compared
+with those from baseline methods and with expert estimates for the same
+components.
+undefined

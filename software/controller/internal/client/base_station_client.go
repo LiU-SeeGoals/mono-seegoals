@@ -18,11 +18,16 @@ type Connection interface {
 	Close() error
 }
 
+type queuedCommand struct {
+	cmd    BaseStationCommand
+	motion bool
+}
+
 type BaseStationClient struct {
 	connections   []Connection
 	address       string
 	queueMutex    sync.Mutex
-	queue         []BaseStationCommand
+	queue         []queuedCommand
 	wake          chan struct{}
 	hasBeenInited bool
 }
@@ -32,7 +37,7 @@ type BaseStationClient struct {
 func NewBaseStationClientWithConnections(connections ...Connection) *BaseStationClient {
 	return &BaseStationClient{
 		connections:   connections,
-		queue:         make([]BaseStationCommand, 0),
+		queue:         make([]queuedCommand, 0),
 		wake:          make(chan struct{}, 1),
 		hasBeenInited: true,
 	}
@@ -42,7 +47,10 @@ func NewBaseStationClientWithConnections(connections ...Connection) *BaseStation
 func (b *BaseStationClient) DrainQueue() []BaseStationCommand {
 	b.queueMutex.Lock()
 	defer b.queueMutex.Unlock()
-	out := append([]BaseStationCommand(nil), b.queue...)
+	out := make([]BaseStationCommand, len(b.queue))
+	for i, entry := range b.queue {
+		out[i] = entry.cmd
+	}
 	b.queue = b.queue[:0]
 	return out
 }
@@ -104,7 +112,7 @@ func NewBaseStationClient(address string) *BaseStationClient {
 	return &BaseStationClient{
 		connections:   connections,
 		address:       address,
-		queue:         make([]BaseStationCommand, 0),
+		queue:         make([]queuedCommand, 0),
 		wake:          make(chan struct{}, 1),
 		hasBeenInited: false,
 	}
@@ -128,9 +136,10 @@ func (b *BaseStationClient) sendCommands() {
 			<-b.wake
 			continue
 		}
-		cmd := b.queue[0]
+		entry := b.queue[0]
 		b.queue = b.queue[1:]
 		b.queueMutex.Unlock()
+		cmd := entry.cmd
 		encoded, err := cmd.Encode()
 		if err != nil {
 			fmt.Printf("Failed to encode command for robot %d: %v\n", cmd.RobotID, err)
@@ -156,28 +165,33 @@ func (b *BaseStationClient) SendActions(actions []action.Action) {
 			fmt.Printf("Base station: unsupported action %T for robot %d\n", robotAction, robotAction.RobotID())
 			continue
 		}
+		// Armed MoveTo commands stream at 60 Hz with position control and
+		// should coalesce with newer motion updates; standalone action.Kick
+		// commands (e.g. remote control) are kept in order.
+		_, isMoveTo := robotAction.(*action.MoveTo)
+		motion := command.isMotion() || isMoveTo
 		if command.Kind == robot_action.ActionType_STOP_ACTION {
 			// A stop supersedes every command that has not yet been sent for this
 			// robot. In particular, do not leave a pre-HALT kick ahead of it.
 			queue := b.queue[:0]
-			for _, queuedCommand := range b.queue {
-				if queuedCommand.RobotID != command.RobotID {
-					queue = append(queue, queuedCommand)
+			for _, entry := range b.queue {
+				if entry.cmd.RobotID != command.RobotID {
+					queue = append(queue, entry)
 				}
 			}
 			b.queue = queue
-		} else if command.isMotion() {
+		} else if motion {
 			// A later position or velocity update supersedes unsent motion for
-			// the same robot. Keep kicks, init, and stops in their original order.
+			// the same robot. Keep standalone kicks, init, and stops in order.
 			queue := b.queue[:0]
-			for _, queuedCommand := range b.queue {
-				if queuedCommand.RobotID != command.RobotID || !queuedCommand.isMotion() {
-					queue = append(queue, queuedCommand)
+			for _, entry := range b.queue {
+				if entry.cmd.RobotID != command.RobotID || !entry.motion {
+					queue = append(queue, entry)
 				}
 			}
 			b.queue = queue
 		}
-		b.queue = append(b.queue, command)
+		b.queue = append(b.queue, queuedCommand{cmd: command, motion: motion})
 	}
 	if len(b.queue) > 0 && b.wake != nil {
 		select {
