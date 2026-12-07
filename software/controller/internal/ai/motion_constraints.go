@@ -106,7 +106,6 @@ func ballRulesAction(act action.Action, r rules.MatchRules, gi *info.GameInfo) a
 	case *action.MoveTo:
 		if !r.MayTouchBall {
 			typed.KickSpeed = 0
-			typed.SimKickSpeed = 0
 			typed.KickAngle = 0
 			typed.Dribble = false
 		}

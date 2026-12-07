@@ -20,8 +20,7 @@ type KickBall struct {
 	allowGoalArea     bool
 	allowOutsideField bool
 	allowBehindGoal   bool
-	kickSpeed         int
-	simKickSpeed      float32
+	kickSpeed         float32
 	kickAngle         float32
 	holdMu            sync.Mutex
 	hold              ballHold
@@ -36,8 +35,7 @@ type KickConfig struct {
 }
 
 const (
-	defaultKickBallSpeed      = 1
-	defaultKickBallSimSpeed   = 3.0
+	defaultKickBallSpeed      = 3.0
 	kickMouthLateralTolerance = info.DribblerHalfWidth + 1.5*info.BallRadius
 	kickDribbleSettleTime     = 250 * time.Millisecond
 	kickHeldHeadingTolerance  = 0.4
@@ -74,7 +72,6 @@ func NewKickBall(team info.Team, id info.ID, to, ballPos info.Position) *KickBal
 		dribbleSince:      time.Time{},
 		allowOutsideField: true,
 		kickSpeed:         defaultKickBallSpeed,
-		simKickSpeed:      defaultKickBallSimSpeed,
 	}
 }
 
@@ -116,12 +113,8 @@ func (m *KickBall) AllowBehindGoalLine(allow bool) {
 	m.allowBehindGoal = allow
 }
 
-func (m *KickBall) SetKickSpeed(speed int) {
+func (m *KickBall) SetKickSpeed(speed float32) {
 	m.kickSpeed = speed
-}
-
-func (m *KickBall) SetSimKickSpeed(speed float32) {
-	m.simKickSpeed = speed
 }
 
 func (m *KickBall) SetKickAngle(angle float32) {
@@ -210,7 +203,6 @@ func (m *KickBall) GetAction(gi *info.GameInfo) action.Action {
 	act.AllowGoalArea = m.allowGoalArea
 	act.AllowOutsideField = m.allowOutsideField
 	act.AllowBehindGoalLine = m.allowBehindGoal
-	act.SimKickSpeed = m.simKickSpeed
 	act.KickAngle = m.kickAngle
 
 	dribblerPos := robot.DribblerPos()

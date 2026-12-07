@@ -14,7 +14,7 @@ import (
 //
 //	[0]     action type (robot_action.ActionType)
 //	[1]     robot ID
-//	[2-3]   kick speed / kick code (int16)
+//	[2-3]   kick speed (int16, cm/s; firmware reads the low 12 bits)
 //	[4-7]   current X, Y (int16, mm)
 //	[8-11]  destination X, Y (int16, mm)
 //	[12-15] direction X, Y (int16, raw)
@@ -41,6 +41,8 @@ const (
 	offsetPosW       = 18
 	offsetDestW      = 20
 	offsetMaxSpeed   = 22
+
+	maxKickSpeedCmPerSec = 0x0FFF
 )
 
 // BaseStationCommand is one decoded wire frame. Values keep the integer and
@@ -66,7 +68,7 @@ func BaseStationCommandFor(a action.Action) (BaseStationCommand, bool) {
 	case *action.Stop:
 		return BaseStationCommand{Kind: robot_action.ActionType_STOP_ACTION, RobotID: int32(a.Id)}, true
 	case *action.Kick:
-		return BaseStationCommand{Kind: robot_action.ActionType_KICK_ACTION, RobotID: int32(a.Id), KickSpeed: int32(a.KickSpeed)}, true
+		return BaseStationCommand{Kind: robot_action.ActionType_KICK_ACTION, RobotID: int32(a.Id), KickSpeed: kickSpeedCmPerSec(a.KickSpeed)}, true
 	case *action.Init:
 		return BaseStationCommand{Kind: robot_action.ActionType_INIT_ACTION, RobotID: int32(a.Id)}, true
 	case *action.MoveTo:
@@ -83,7 +85,7 @@ func BaseStationCommandFor(a action.Action) (BaseStationCommand, bool) {
 			// The firmware's kick action keeps position control while it
 			// charges and always runs the dribbler, so Aux stays zero.
 			cmd.Kind = robot_action.ActionType_KICK_ACTION
-			cmd.KickSpeed = int32(a.KickSpeed)
+			cmd.KickSpeed = kickSpeedCmPerSec(a.KickSpeed)
 		} else if a.Dribble {
 			cmd.Aux = 1
 		}
@@ -114,6 +116,11 @@ func BaseStationCommandFor(a action.Action) (BaseStationCommand, bool) {
 	default:
 		return BaseStationCommand{}, false
 	}
+}
+
+func kickSpeedCmPerSec(mps float32) int32 {
+	cms := int32(math.Round(float64(mps) * 100))
+	return min(max(cms, 1), maxKickSpeedCmPerSec)
 }
 
 func (c BaseStationCommand) isMotion() bool {

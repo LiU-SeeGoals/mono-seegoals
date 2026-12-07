@@ -17,8 +17,7 @@ const (
 	deadBallGoalieMaxDistance = 1900.0
 	goalieRescueControlRadius = 420.0
 
-	goalieChipKickSpeed         = 2
-	goalieSimChipSpeed          = 3.0
+	goalieChipKickSpeed         = 3.0
 	goalieSimChipAngleInDegrees = 45
 )
 
@@ -172,7 +171,6 @@ func (s *GoalieSafeKickState) Initialize() {
 	s.KickAct.AllowOutsideField(true)
 	s.KickAct.AllowBehindGoalLine(true)
 	s.KickAct.SetKickSpeed(goalieChipKickSpeed)
-	s.KickAct.SetSimKickSpeed(goalieSimChipSpeed)
 	s.KickAct.SetKickAngle(goalieSimChipAngleInDegrees)
 	s.ActivityHandler.AddActivity(s.KickAct)
 }

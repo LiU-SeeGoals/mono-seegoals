@@ -17,7 +17,7 @@ const (
 	kickAlignConfirmTime = 30 * time.Millisecond
 	// Drive-through distance past the ball when kicking [mm].
 	kickRunUpDist = 0.0
-	kickSpeed     = 3
+	kickSpeed     = 3.0
 	// Far-approach goal must sit outside the planner's no-go band around the
 	// ball, otherwise RRT can never reach it and orbits the ball instead.
 	kickStagingClearance = pathplanner.BallSafetyRadius + pathplanner.MotionRadius + 50.0
@@ -96,7 +96,7 @@ func (kp *KickAtPosition) GetAction(gi *info.GameInfo) action.Action {
 		}
 		kickAfterSettle := updateKickDribbleSettle(&kp.dribbleSince, ballHeldInMouth, gi.Now())
 		impactReady := approachReady && ok && kickBallImpactReady(forward, lateral, headingErr, firmwareLeadDist)
-		kickSpeedCmd := 0
+		var kickSpeedCmd float32
 		if kickBallShouldFire(dribblerDist, kickAfterSettle, impactReady) {
 			kickSpeedCmd = kickSpeed
 		}

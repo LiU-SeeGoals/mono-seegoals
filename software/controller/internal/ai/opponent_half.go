@@ -42,7 +42,6 @@ func clampActionToOpponentHalf(act action.Action, gi *info.GameInfo, team info.T
 	if !allowed(move.Dest) {
 		move.Dest.X = sign * opponentHalfRobotRadiusMM
 		move.KickSpeed = 0
-		move.SimKickSpeed = 0
 	}
 
 	if len(move.Path) > 0 {

@@ -76,7 +76,7 @@ func (m *SimMotion) Command(a action.Action) (*simulation.RobotCommand, bool) {
 			DribblerSpeed: f32(0),
 		}, true
 	case *action.Kick:
-		return &simulation.RobotCommand{Id: &id, KickSpeed: f32(float32(a.KickSpeed))}, true
+		return &simulation.RobotCommand{Id: &id, KickSpeed: f32(a.KickSpeed)}, true
 	case *action.Move:
 		m.forget(a.Id)
 		return &simulation.RobotCommand{
@@ -135,11 +135,7 @@ func (m *SimMotion) moveTo(mv *action.MoveTo) *simulation.RobotCommand {
 		cmd.DribblerSpeed = f32(simDribblerRPM)
 	}
 	if mv.KickSpeed != 0 {
-		kickSpeed := mv.SimKickSpeed
-		if kickSpeed == 0 {
-			kickSpeed = float32(mv.KickSpeed)
-		}
-		cmd.KickSpeed = f32(kickSpeed)
+		cmd.KickSpeed = f32(mv.KickSpeed)
 		if mv.KickAngle != 0 {
 			cmd.KickAngle = f32(mv.KickAngle)
 		}
