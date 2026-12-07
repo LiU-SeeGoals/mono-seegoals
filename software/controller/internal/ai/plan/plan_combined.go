@@ -28,6 +28,7 @@ type CombinedPlan struct {
 	// overwrites it in place instead of replacing it.
 	gi                info.GameInfo
 	roleManager       *combinedRoleManager
+	dismissalManager  *combinedDismissalManager
 	possessionTracker ballPossessionTracker
 	actorTracker      offenseBallActorTracker
 	frameMonitor      *helper.FrameSkipMonitor
@@ -83,6 +84,7 @@ func (m *CombinedPlan) Init(
 func (m *CombinedPlan) reset() {
 	m.gi = info.GameInfo{}
 	m.roleManager = newCombinedRoleManager(&m.ActivityHandler, &m.gi, m.team)
+	m.dismissalManager = newCombinedDismissalManager(&m.ActivityHandler, &m.gi, m.team)
 	m.possessionTracker = ballPossessionTracker{}
 	m.actorTracker = offenseBallActorTracker{}
 	m.frameMonitor = helper.NewFrameSkipMonitor(m.team.String() + " combined_plan")
@@ -121,6 +123,12 @@ func (m *CombinedPlan) step() {
 	activeRobots := m.activeRobots(gi)
 	goalieID, hasGoalie, fieldRobots := m.splitGoalieFromFieldRobots(gi, activeRobots)
 	m.updateGoalieRole(goalieID, hasGoalie)
+
+	dm := m.dismissalManager
+	fieldRobots = dm.splitDismissedFromFieldRobots(fieldRobots)
+	dm.updateDismissedStates()
+	activeRobots = dm.removeDismissed(activeRobots)
+
 	m.updateMode(possession.owner, now)
 
 	rm := m.roleManager
@@ -149,6 +157,8 @@ func (m *CombinedPlan) step() {
 		}
 	}
 	rm.configureOffenseReceivers(receiverIDs)
+
+	dm.updateDismissedActivities()
 
 	if isStoppedFrame(gi) {
 		m.stepStopped(activeRobots)
