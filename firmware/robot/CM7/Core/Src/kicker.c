@@ -74,18 +74,17 @@ static const KICKER_SpeedLookupEntry kicker_speed_lookup[] =
 // Kicker tuning Chip discharge: 650000. Kicker tuning straight discharge: 650000
 // Kicker tuning straight goal kick: 350000. kicker straight pass: 250000
 static LOG_Module internal_log_mod;
-static KICKER_Settings settings = {.safe_discharge_wait_us=25, .discharge_wait_us = 65, .charge_target_ADC = KICKER_ADC_CHARGE_VALUE, .kick_mps_target = 2.00f};
-static volatile bool charging = false;
-static volatile bool charged = false;
-static volatile bool kicking = false;
+static KICKER_Settings settings = {.safe_discharge_wait_us = 25U, .chipper_discharge_wait_us = DISCHARGE_CHIP_PASS_US, .charge_target_adc = KICKER_ADC_CHARGE_VALUE, .kick_mps_target = 2.00f};
+static volatile KickerState kicker_state = KICKER_STATE_UNINITIALIZED;
+static volatile bool kick_request_pending = false;
 static volatile bool recharge_automatically = false;
 static TIM_HandleTypeDef* htim_kicker_charge;
 static TIM_HandleTypeDef* htim_kicker_kick;     // One shot timer
 static SPI_HandleTypeDef* hspi5_kicker;
-static volatile KickerMode kickerMode = NONE;
+static volatile KickerMode kickerMode = KICKER_MODE_STRAIGHT;
 
 static volatile float kick_mps_target = 2.00f;
-static volatile bool kick_on_IR_break = false;
+
 
 static uint8_t kicker_spi_tx[KICKER_BOARD_SPI_SIZE] = {KICKER_BOARD_ADC_CODE, 0x00};
 static uint8_t kicker_spi_rx[KICKER_BOARD_SPI_SIZE];
@@ -94,8 +93,7 @@ static volatile bool kicker_spi_busy = false;
 static volatile bool kicker_adc_ready = false;
 
 static volatile uint16_t kicker_adc_value = 0;
-static volatile bool broken = false;
-static volatile float kicker_voltage = 0.0f;
+
 
 static ADC_HandleTypeDef* ir_adc;
 const uint32_t ir_threshold = 2000;
@@ -104,7 +102,6 @@ const uint32_t ir_threshold = 2000;
 /*
  * Private function declaration
  */
-int get_discharge_us(KickerSpeed kickSpeed);
 float KICKER_ADC_To_Voltage_Complex(uint16_t adc);
 float KICKER_ADC_To_Voltage_Simple(uint16_t adc);
 
@@ -122,7 +119,8 @@ void KICKER_Init(TIM_HandleTypeDef* htim_charge, TIM_HandleTypeDef* htim_kick, S
     kicker_spi_busy = false;
     kicker_adc_ready = false;
     kicker_adc_value = 0;
-    kicker_voltage = 0.0f;
+    kicker_state = KICKER_STATE_IDLE;
+    kick_request_pending = false;
 
     // CS actie low start at high
     HAL_GPIO_WritePin(KICKER_CS_GPIO_Port, KICKER_CS_Pin, GPIO_PIN_SET);
@@ -131,125 +129,179 @@ void KICKER_Init(TIM_HandleTypeDef* htim_charge, TIM_HandleTypeDef* htim_kick, S
     htim_kicker_charge->Instance->EGR = TIM_EGR_UG;
 }
 
-void KICKER_ChargeStart()
+void KICKER_Process(void)
 {
-    if (kicking)
+    if ((kicker_state == KICKER_STATE_ARMED) && kick_request_pending && IR_SensorOcluded())
     {
-        LOG_DEBUG("Currently kicking\r\n");
+        KICKER_KickStartSpeed();
+    }
+}
+
+void KICKER_ChargeStart(void)
+{
+    if ((kicker_state == KICKER_STATE_UNINITIALIZED) ||
+        (kicker_state == KICKER_STATE_KICKING) ||
+        (kicker_state == KICKER_STATE_FAULT))
+    {
+        LOG_DEBUG("Cannot start charging in state %u\r\n", (unsigned)kicker_state);
         return;
     }
-    if (charging) {
-        LOG_DEBUG("Already charging\r\n");
+    if ((kicker_state == KICKER_STATE_CHARGING) ||
+        (kicker_state == KICKER_STATE_CHARGED) ||
+        (kicker_state == KICKER_STATE_ARMED))
+    {
         return;
     }
 
     LOG_INFO("Charging start\r\n");
 
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_SET);
-    charging = true;
-    HAL_TIM_Base_Start_IT(htim_kicker_charge);
-    
-    KICKER_StartVoltageMeasurement(); // Start getting ADC values
+    kicker_state = KICKER_STATE_CHARGING;
+    if (HAL_TIM_Base_Start_IT(htim_kicker_charge) != HAL_OK)
+    {
+        KICKER_ChargeStopForced(-2);
+        return;
+    }
+    // Start getting ADC
+    if (KICKER_StartVoltageMeasurement() < 0)
+    {
+        KICKER_ChargeStopForced(-1);
+    }
 }
 
-void KICKER_ChargeStop()
+void KICKER_ChargeStop(void)
 {
-    if (!charging || charged)
+    if (kicker_state != KICKER_STATE_CHARGING)
     {
-        LOG_DEBUG("Not charging or already charged\r\n");
-        return;
-    }
-    
-    uint16_t kicker_current_charge_adc = 0;
-    if (!KICKER_TryGetADC(&kicker_current_charge_adc))
-    {
-        KICKER_StartVoltageMeasurement();
-        LOG_DEBUG("Could not get adc\r\n");
         return;
     }
 
-    if (kicker_current_charge_adc < settings.charge_target_ADC - KICKER_ADC_MARGIN)
+    uint16_t current_charge_adc = 0U;
+    if (!KICKER_TryGetADC(&current_charge_adc))
     {
-        LOG_INFO("kicker_current_charge_adc = %d\r\n", kicker_current_charge_adc);
-        int status = KICKER_StartVoltageMeasurement();
-
-        if (status != 0)
+        if (KICKER_StartVoltageMeasurement() < 0)
         {
-            KICKER_ChargeStopForced(status);
+            KICKER_ChargeStopForced(-1);
         }
         return;
     }
-    // Literally identical to what we want
+
+    uint16_t charge_threshold = settings.charge_target_adc > KICKER_ADC_MARGIN
+                                    ? settings.charge_target_adc - KICKER_ADC_MARGIN
+                                    : settings.charge_target_adc;
+    if (current_charge_adc < charge_threshold)
+    {
+        if (KICKER_StartVoltageMeasurement() < 0)
+        {
+            KICKER_ChargeStopForced(-1);
+        }
+        return;
+    }
+
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_RESET);
     HAL_TIM_Base_Stop_IT(htim_kicker_charge);
-    charging = false;
-    charged = true;
-    LOG_INFO("Charging stopped, charged to %d or %fV\r\n", kicker_current_charge_adc, KICKER_ADC_To_Voltage_Simple(kicker_current_charge_adc));
+    kicker_state = kick_request_pending ? KICKER_STATE_ARMED : KICKER_STATE_CHARGED;
+    LOG_INFO("Charging complete: ADC=%u, voltage=%.2f V\r\n",
+             (unsigned)current_charge_adc,
+             (double)KICKER_ADC_To_Voltage_Simple(current_charge_adc));
 }
 
 void KICKER_ChargeStopForced(int status)
 {
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_RESET);
-    LOG_ERROR("Something with starting the SPI transfer went wrong and I don't know what %d \r\n", status);
     HAL_TIM_Base_Stop_IT(htim_kicker_charge);
-    charging = false;
+    kicker_state = KICKER_STATE_FAULT;
+    kick_request_pending = false;
+    LOG_ERROR("Charging aborted, status=%d\r\n", status);
 }
 
-void KICKER_KickStartSpeed()
+bool KICKER_QueueKick(KickerMode mode, float speed_mps)
 {
-
-    if (charging)
+    if (((mode != KICKER_MODE_STRAIGHT) && (mode != KICKER_MODE_CHIPPER)) ||
+        (kicker_state == KICKER_STATE_UNINITIALIZED) ||
+        (kicker_state == KICKER_STATE_KICKING) ||
+        (kicker_state == KICKER_STATE_FAULT))
     {
-        LOG_DEBUG("Currently charging\r\n");
+        return false;
+    }
+
+    kickerMode = mode;
+    kick_mps_target = speed_mps;
+    settings.kick_mps_target = speed_mps;
+    kick_request_pending = true;
+    if (kicker_state == KICKER_STATE_CHARGED)
+    {
+        kicker_state = KICKER_STATE_ARMED;
+    }
+    return true;
+}
+
+void KICKER_CancelQueuedKick(void)
+{
+    kick_request_pending = false;
+    if (kicker_state == KICKER_STATE_ARMED)
+    {
+        kicker_state = KICKER_STATE_CHARGED;
+    }
+}
+
+void KICKER_KickStartSpeed(void)
+{
+    if ((kicker_state != KICKER_STATE_ARMED) || !kick_request_pending)
+    {
+        LOG_DEBUG("Kick rejected: kicker is not armed\r\n");
         return;
     }
 
-    if (kicking)
+    uint16_t discharge_length;
+    GPIO_TypeDef *discharge_port;
+    uint16_t discharge_pin;
+    if (kickerMode == KICKER_MODE_STRAIGHT)
     {
-        LOG_DEBUG("Already kicking\r\n");
-        return;
+        discharge_length = (uint16_t)KICKER_GetDischargeUs(kick_mps_target);
+        discharge_port = KICKER_DISCHARGE2_GPIO_Port;
+        discharge_pin = KICKER_DISCHARGE2_Pin;
+    }
+    else
+    {
+        /* Chipper uses a fixed duration until a separate calibration table exists. */
+        discharge_length = settings.chipper_discharge_wait_us;
+        discharge_port = KICKER_DISCHARGE1_GPIO_Port;
+        discharge_pin = KICKER_DISCHARGE1_Pin;
     }
 
-    /*
-     * This calibration currently applies only to straight kicks.
-     * The chipper needs its own separately measured lookup table.
-     */
-    if (kickerMode != KICKER_STRAIGHT)
-    {
-        LOG_ERROR("Speed lookup is only calibrated for straight kicks\r\n");
-    }
-    kick_on_IR_break = false;
+    HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_RESET);
+    HAL_TIM_Base_Stop_IT(htim_kicker_charge);
 
-
-    int discharge_length = KICKER_GetDischargeUs(kick_mps_target);
-
-    kicking = true;
-
-    LOG_INFO("Straight kick start: requested %.2f m/s, discharge %u us\r\n", (double)kick_mps_target, discharge_length);
-
-    /*
-     * Straight kicker is active low.
-     */
-    HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_RESET);
-
+    kicker_state = KICKER_STATE_KICKING;
+    HAL_GPIO_WritePin(discharge_port, discharge_pin, GPIO_PIN_RESET);
     __HAL_TIM_SET_AUTORELOAD(htim_kicker_kick, discharge_length);
     __HAL_TIM_SET_COUNTER(htim_kicker_kick, 0U);
     htim_kicker_kick->Instance->EGR = TIM_EGR_UG;
     __HAL_TIM_CLEAR_FLAG(htim_kicker_kick, TIM_FLAG_UPDATE);
 
-    HAL_TIM_Base_Start_IT(htim_kicker_kick);
+    if (HAL_TIM_Base_Start_IT(htim_kicker_kick) != HAL_OK)
+    {
+        HAL_GPIO_WritePin(discharge_port, discharge_pin, GPIO_PIN_SET);
+        kicker_state = KICKER_STATE_FAULT;
+        kick_request_pending = false;
+        LOG_ERROR("Failed to start kick timeout timer\r\n");
+    }
 }
 
-void KICKER_KickStop()
+void KICKER_KickStop(void)
 {
-    // Stop kick on high, both chipper and straight
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(KICKER_DISCHARGE1_GPIO_Port, KICKER_DISCHARGE1_Pin, GPIO_PIN_SET);
-    LOG_INFO("Kicking stop\r\n");
     HAL_TIM_Base_Stop_IT(htim_kicker_kick);
-    kicking = false;
-    kick_on_IR_break = false;
-    charged = false;
+    LOG_INFO("Kicking stop\r\n");
+    if (kicker_state != KICKER_STATE_KICKING)
+    {
+        return;
+    }
+
+    kick_request_pending = false;
+    kicker_state = KICKER_STATE_IDLE;
     if (recharge_automatically)
     {
         KICKER_ChargeStart();
@@ -309,26 +361,40 @@ bool IR_SensorOcluded()
 
 void KICKER_SetKickerMode(KickerMode mode)
 {
-    kickerMode = mode;
+    if ((mode == KICKER_MODE_STRAIGHT) || (mode == KICKER_MODE_CHIPPER))
+    {
+        kickerMode = mode;
+    }
 }
 
 void KICKER_SetSpeedTarget(float speed_mps)
 {
     kick_mps_target = speed_mps;
+    settings.kick_mps_target = speed_mps;
 }
 
 void KICKER_SetKickOnIRBreak(bool value)
 {
-    kick_on_IR_break = value;
+    if (value)
+    {
+        (void)KICKER_QueueKick(kickerMode, kick_mps_target);
+    }
+    else
+    {
+        KICKER_CancelQueuedKick();
+    }
 }
 
-bool KICKER_GetKickOnIRBreak(void)
-{
-    return kick_on_IR_break;
-}
+bool KICKER_GetKickOnIRBreak(void) { return kick_request_pending; }
+KickerState KICKER_GetState(void) { return kicker_state; }
+bool KICKER_IsKickQueued(void) { return kick_request_pending; }
 
 void KICKER_KickSafe()
 {
+    if ((kicker_state == KICKER_STATE_CHARGING) || (kicker_state == KICKER_STATE_KICKING))
+    {
+        return;
+    }
     // Kicks on low
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_RESET);
     COMMON_Wait(settings.safe_discharge_wait_us);
@@ -452,6 +518,9 @@ bool KICKER_get_recharge_automatically()
     return recharge_automatically;
 }
 
+void KICKER_SetRechargeAutomatically(bool value) { recharge_automatically = value; }
+bool KICKER_GetRechargeAutomatically(void) { return recharge_automatically; }
+
 int KICKER_GetDischargeUs(float speed_mps)
 {
     /*
@@ -523,26 +592,6 @@ int KICKER_GetDischargeUs(float speed_mps)
 /*
    Private function implementation
 */
-int get_discharge_us(KickerSpeed kickSpeed)
-{
-    int discharge_us = settings.discharge_wait_us;
-
-    if (kickSpeed == KICKER_SPEED_STRAIGHT_GOAL)
-    {
-        discharge_us = DISCHARGE_STRAIGHT_GOAL_US;
-    }
-    else if (kickSpeed == KICKER_SPEED_STRAIGHT_PASS)
-    {
-        discharge_us = DISCHARGE_STRAIGHT_PASS_US;
-    }
-    else if (kickSpeed == KICKER_SPEED_CHIP_PASS)
-    {
-        discharge_us = DISCHARGE_CHIP_PASS_US;
-    }
-
-    return discharge_us;
-}
-
 float KICKER_ADC_To_Voltage_Complex(uint16_t adc)
 {
     float adc_voltage = ((float) adc * 3.3f) / 4095.0f;
