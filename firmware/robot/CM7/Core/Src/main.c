@@ -39,7 +39,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "moray.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/

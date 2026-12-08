@@ -28,39 +28,42 @@ extern char __moray_end;
 */
 #define _MORAY_WRITE_EVENT(value)                                              \
   _Generic((value),                                                            \
-      uint8_t: _moray_write_uint8_t,                                           \
+      uint8_t:  _moray_write_uint8_t,                                          \
       uint16_t: _moray_write_uint16_t,                                         \
       uint32_t: _moray_write_uint32_t,                                         \
       uint64_t: _moray_write_uint64_t,                                         \
-      int8_t: _moray_write_int8_t,                                             \
-      int16_t: _moray_write_int16_t,                                           \
-      int32_t: _moray_write_int32_t,                                           \
-      int64_t: _moray_write_int64_t,                                           \
-      float: _moray_write_float,                                               \
-      double: _moray_write_double,                                             \
-      bool: _moray_write_bool)((value));
+      int8_t:   _moray_write_int8_t,                                           \
+      int16_t:  _moray_write_int16_t,                                          \
+      int32_t:  _moray_write_int32_t,                                          \
+      int64_t:  _moray_write_int64_t,                                          \
+      float:    _moray_write_float,                                            \
+      double:   _moray_write_double,                                           \
+      bool:     _moray_write_bool)((value));
 
 /* Returns the identifier byte for the type of value */
 #define _MORAY_TYPE_ID(value)                                                  \
   _Generic((value),                                                            \
-      uint8_t: 0x01,                                                           \
+      uint8_t:  0x01,                                                          \
       uint16_t: 0x02,                                                          \
       uint32_t: 0x03,                                                          \
       uint64_t: 0x04,                                                          \
-      int8_t: 0x05,                                                            \
-      int16_t: 0x06,                                                           \
-      int32_t: 0x07,                                                           \
-      int64_t: 0x08,                                                           \
-      float: 0x09,                                                             \
-      double: 0x0A,                                                            \
-      bool: 0x0B)
+      int8_t:   0x05,                                                          \
+      int16_t:  0x06,                                                          \
+      int32_t:  0x07,                                                          \
+      int64_t:  0x08,                                                          \
+      float:    0x09,                                                          \
+      double:   0x0A,                                                          \
+      bool:     0x0B)
 
-#define _MORAY_SYMBOL_INTERN(ptr, symbol_name, type_id)                        \
+typedef struct {
+    uint8_t type_id;
+    char field_name[];
+} __moray_field_id_symbol;
+
+#define _MORAY_SYMBOL_INTERN(ptr, symbol_name, type_id)                     \
   do {                                                                         \
-    const static uint8_t symbol _MORAY_KEEP _MORAY_SECTION _MORAY_ALIGN =      \
-        type_id;                                                               \
-    const static char str[] _MORAY_KEEP _MORAY_SECTION _MORAY_ALIGN =          \
-        symbol_name;                                                           \
+    const static __moray_field_id_symbol symbol                                \
+        _MORAY_KEEP _MORAY_SECTION _MORAY_ALIGN = { type_id, symbol_name };    \
                                                                                \
     *(ptr) = (uint16_t)((uintptr_t)(&symbol) - (uintptr_t)(&__moray_start));   \
   } while (0)

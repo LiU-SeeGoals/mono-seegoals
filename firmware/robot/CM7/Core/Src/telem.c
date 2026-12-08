@@ -14,6 +14,8 @@ void TELEM_Init(SPI_HandleTypeDef* hspi, CRC_HandleTypeDef* hcrc, uint8_t robot_
     crc_handle = hcrc;
 
     moray_initialize_radio(robot_id);
+
+    MORAY_LOG("Test value", (uint8_t)5);
 }
 
 /* Provides a hardware accelerated crc32 method */

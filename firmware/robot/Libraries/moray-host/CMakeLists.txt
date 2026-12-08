@@ -21,10 +21,10 @@ target_sources(moray_host
 	        inc/moray.h
 )
 
-set(MORAY_LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/moray.lds)
+# set(MORAY_LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/moray.lds)
 
-set_target_properties(moray_host PROPERTIES LINK_DEPENDS ${MORAY_LINKER_SCRIPT})
+# set_target_properties(moray_host PROPERTIES LINK_DEPENDS ${MORAY_LINKER_SCRIPT})
 
 # target_compile_options(moray_host PRIVATE -Wall -Werror -O3)
 
-target_link_options(moray_host PRIVATE -T ${MORAY_LINKER_SCRIPT})
+# target_link_options(moray_host PRIVATE -T ${MORAY_LINKER_SCRIPT})

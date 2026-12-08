@@ -127,6 +127,14 @@ add_executable(robot_CM7.elf EXCLUDE_FROM_ALL
     ${ROBOT_CM7_LINKER_SCRIPT}
 )
 
+# TODO: I don't know if this is correct, but I currently don't have the energy
+# to do more cmake
+add_subdirectory(robot/Libraries/moray-host moray_host)
+target_link_libraries(robot_CM7.elf moray_host)
+target_compile_options(moray_host PRIVATE ${ROBOT_COMMON_COMPILE_OPTIONS})
+set(MORAY_LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/robot/Libraries/moray-host/moray.lds)
+# target_link_options(robot_CM7.elf PRIVATE -T${MORAY_LINKER_SCRIPT})
+
 target_compile_options(nanopb PRIVATE ${ROBOT_COMMON_COMPILE_OPTIONS})
 target_compile_options(proto_generated PRIVATE ${ROBOT_COMMON_COMPILE_OPTIONS})
 target_compile_options(robot_CM7.elf PRIVATE ${ROBOT_COMMON_COMPILE_OPTIONS})
@@ -135,16 +143,12 @@ target_compile_definitions(robot_CM7.elf PRIVATE CORE_CM7 ${ROBOT_COMMON_DEFINIT
 target_link_options(robot_CM7.elf PRIVATE
     ${ROBOT_COMMON_LINK_OPTIONS}
     -T${ROBOT_CM7_LINKER_SCRIPT}
+    -T${MORAY_LINKER_SCRIPT}
     -Wl,-gc-sections,--print-memory-usage,-Map=${PROJECT_BINARY_DIR}/robot_CM7.map
 )
 target_link_libraries(robot_CM7.elf c m nosys)
 target_link_libraries(robot_CM7.elf proto_generated nanopb)
 
-# TODO: I don't know if this is correct, but I currently don't have the energy
-# to do more cmake
-add_subdirectory(robot/Libraries/moray-host moray_host)
-target_compile_options(moray_host PRIVATE ${ROBOT_COMMON_COMPILE_OPTIONS})
-target_link_libraries(robot_CM7.elf moray_host)
 
 # Robot CM4 Target
 file(GLOB_RECURSE ROBOT_CM4_SOURCES "robot/CM4/Core/*.*")
