@@ -270,7 +270,7 @@ int main(void)
     UI_Init(&huart3);
     ITR_Init();
     LOG_INFO("Discharging kicker\r\n");
-    const int DISCHARGE_AMNT = 10;
+    const int DISCHARGE_AMNT = 40;
     COMMON_buzzer_warning_with_delay();
 
     for (int i = 0; i < DISCHARGE_AMNT; i++)
