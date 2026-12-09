@@ -186,6 +186,7 @@ void KICKER_ChargeStop(void)
         return;
     }
 
+
     uint16_t charge_threshold = settings.charge_target_adc > KICKER_ADC_MARGIN
                                     ? settings.charge_target_adc - KICKER_ADC_MARGIN
                                     : settings.charge_target_adc;
