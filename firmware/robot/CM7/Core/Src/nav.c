@@ -276,8 +276,6 @@ void NAV_EnableMovement() { robot_cmd.movement_enabled = 1; }
 
 void NAV_HandleCommand(RobotCommand* cmd)
 {
-    KickerSpeed kickerSpeed = KICKER_SPEED_DEFAULT;
-
     switch (cmd->action_type) {
     case ACTION_TYPE_STOP:
         NAV_DisableMovement();
@@ -328,7 +326,7 @@ void NAV_HandleCommand(RobotCommand* cmd)
         }
         */
         float speed = (float)(cmd->kick_speed & 0x0FFF) / 100.0f;
-        KICKER_SetKickerMode(KICKER_STRAIGHT);
+        KICKER_SetKickerMode(KICKER_MODE_STRAIGHT);
         KICKER_SetKickOnIRBreak(true);
         KICKER_SetSpeedTarget(speed);
 

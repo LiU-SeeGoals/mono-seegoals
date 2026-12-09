@@ -155,10 +155,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef* htim)
 
     if (htim->Instance == TIM12) {
         NAV_MovementUpdate();
-        if (KICKER_GetKickOnIRBreak() && IR_SensorOcluded())
-        {
-          KICKER_KickStartSpeed();
-        }
     }
 
     /* USER CODE BEGIN Callback 1 */
@@ -318,6 +314,8 @@ int main(void)
     }
     float out[3];
     while (1) {
+
+      KICKER_Process();
 
         DATA_log_state(STATE_get_posx(), STATE_get_posy(), STATE_get_robot_angle());
         if (HAL_GPIO_ReadPin(DATA_NSS_GPIO_Port, DATA_NSS_Pin) == GPIO_PIN_SET)

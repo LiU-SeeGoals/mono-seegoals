@@ -343,33 +343,33 @@ void parse_key()
             break;
         case 'D':
             LOG_UI("Discharging\r\n");
-            KICKER_SetKickerMode(NONE);
+            KICKER_SetKickerMode(KICKER_MODE_STRAIGHT);
             KICKER_SetSpeedTarget(0.0f);
             KICKER_KickStartSpeed();
             break;
         case 'S':
             LOG_UI("Straight kicking\r\n");
-            KICKER_SetKickerMode(KICKER_STRAIGHT);
+            KICKER_SetKickerMode(KICKER_MODE_STRAIGHT);
             KICKER_SetSpeedTarget(4.0f);
             KICKER_KickStartSpeed();
             break;
         case 'C':
             LOG_UI("Chipper kicking\r\n");
-            KICKER_SetKickerMode(KICKER_CHIPPER);
+            KICKER_SetKickerMode(KICKER_MODE_CHIPPER);
             KICKER_SetSpeedTarget(6.0f);
             KICKER_KickStartSpeed();
             break;
         case 'I': ;
             KICKER_Settings *set = KICKER_GetSettings();
             LOG_UI("Kicking at %.2f m/s \r\n", (double)set->kick_mps_target);
-            KICKER_SetKickerMode(KICKER_STRAIGHT);
+            KICKER_SetKickerMode(KICKER_MODE_STRAIGHT);
             KICKER_SetSpeedTarget(set->kick_mps_target);
             KICKER_SetKickOnIRBreak(true);
             break;
         case 'P': // Print vars
         {
             KICKER_Settings* set = KICKER_GetSettings();
-            LOG_UI("Discharge wait (us): %i\r\nCharge_amount_in_ADC: %d\r\nKick_mps_target: %.2f m/s\r\n", set->discharge_wait_us, set->charge_target_ADC, (double)set->kick_mps_target);
+            LOG_UI("Discharge wait (us): %i\r\nCharge_amount_in_ADC: %d\r\nKick_mps_target: %.2f m/s\r\n", set->safe_discharge_wait_us, set->charge_target_adc, (double)set->kick_mps_target);
         } break;
         case 'E': // Edit vars
             current_state = state_kicker_edit;
@@ -383,7 +383,7 @@ void parse_key()
         case 'S': // Speed 
         {
             KICKER_Settings* set = KICKER_GetSettings();
-            LOG_UI("Discharge wait (us): %i\r\nCharge_amount_in_ADC: %d\r\nKick_mps_target: %.2f m/s\r\n", set->discharge_wait_us, set->charge_target_ADC, (double)set->kick_mps_target);
+            LOG_UI("Discharge wait (us): %i\r\nCharge_amount_in_ADC: %d\r\nKick_mps_target: %.2f m/s\r\n", set->safe_discharge_wait_us, set->charge_target_adc, (double)set->kick_mps_target);
             start_reading_to_buffer();
         } break;
         }
@@ -543,16 +543,16 @@ void finished_reading_to_buffer()
         KICKER_Settings* set = KICKER_GetSettings();
         switch (current_command) {
         case 'D':
-            set->discharge_wait_us = atoi(rx_buffer);
+            set->safe_discharge_wait_us = atoi(rx_buffer);
             break;
         case 'C':
-            set->charge_target_ADC = atoi(rx_buffer);
+            set->charge_target_adc = atoi(rx_buffer);
             break;
         case 'S':
             set->kick_mps_target = (float) atoi(rx_buffer) / 100;
             break;
         }
-        LOG_UI("\r\n---\r\nDischarge wait (us): %i\r\nCharge_target_in_ADC", set->discharge_wait_us, set->charge_target_ADC);
+        LOG_UI("\r\n---\r\nDischarge wait (us): %i\r\nCharge_target_in_ADC", set->safe_discharge_wait_us, set->charge_target_adc);
     } else if (current_state == state_logs) {
         switch (current_command) {
         case 'M':
