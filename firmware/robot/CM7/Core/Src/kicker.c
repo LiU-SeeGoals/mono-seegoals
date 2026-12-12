@@ -406,12 +406,15 @@ void KICKER_KickSafe()
 }
 
 /*
- * Empties the capacitors with short pulses on the straight kicker.
- * Blocking, takes about KICKER_SAFE_DISCHARGE_PULSES * KICKER_SAFE_DISCHARGE_INTERVAL_MS ms.
+ * Sounds the buzzer warning, then empties the capacitors with short pulses
+ * on the straight kicker. Blocking, takes about 1.5 s for the warning plus
+ * KICKER_SAFE_DISCHARGE_PULSES * KICKER_SAFE_DISCHARGE_INTERVAL_MS ms.
  * Don't call from an interrupt.
  */
 void KICKER_SafeDischarge(void)
 {
+    COMMON_buzzer_warning_with_delay();
+
     for (int i = 0; i < KICKER_SAFE_DISCHARGE_PULSES; i++)
     {
         if (i % 20 == 0)

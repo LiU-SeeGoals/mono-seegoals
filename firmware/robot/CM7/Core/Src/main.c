@@ -267,7 +267,6 @@ int main(void)
     UI_Init(&huart3);
     ITR_Init();
     LOG_INFO("Discharging kicker\r\n");
-    COMMON_buzzer_warning_with_delay();
     KICKER_SafeDischarge();
 
     STATE_calibrate_imu_gyr();
