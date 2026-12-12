@@ -164,6 +164,10 @@ All multi-byte fields are little-endian signed 16-bit. Telemetry only flows
 while the controller is sending commands, and each status is from the robot's
 previous command.
 
+The basestation writes a per-robot sequence number into byte 31 of every
+command before transmitting it, so two consecutive packets to a robot are never
+identical and the nRF24 duplicate filter never drops a command.
+
 <!-- ## Docker environment
 The docker environment should be used for local development. It uses sim to simulate the game.
 

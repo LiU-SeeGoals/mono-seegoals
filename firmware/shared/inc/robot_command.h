@@ -32,6 +32,7 @@ extern "C" {
 #endif
 
 #define ROBOT_COMMAND_SIZE 32
+#define ROBOT_COMMAND_SEQUENCE_INDEX 31
 #define ACTION_TYPE_KICK 0
 #define ACTION_TYPE_STOP 1
 #define ACTION_TYPE_MOVE_TO 2

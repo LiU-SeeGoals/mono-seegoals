@@ -8,6 +8,7 @@
 #include <protobuf-c.h>
 #include <robot_telemetry.h>
 #include <robot_action.pb-c.h>
+#include <string.h>
 
 /* Private defines */
 #define PIPE_CONTROLLER 0
@@ -31,6 +32,7 @@ typedef enum RobotComStatus
 /* Private variables */
 TX_SEMAPHORE semaphore;
 static LOG_Module internal_log_mod;
+static uint8_t command_sequence[16];
 
 static void receive_telemetry(void);
 
@@ -134,14 +136,24 @@ void COM_RF_HandleIRQ()
 
 void COM_RF_Transmit(uint8_t robot, uint8_t* data, uint8_t len)
 {
+    if (len > ROBOT_COMMAND_SIZE) {
+        return;
+    }
+
     tx_semaphore_get(&semaphore, TX_WAIT_FOREVER);
+
+    uint8_t payload[ROBOT_COMMAND_SIZE];
+    memcpy(payload, data, len);
+    if (len > ROBOT_COMMAND_SEQUENCE_INDEX && robot < sizeof(command_sequence)) {
+        payload[ROBOT_COMMAND_SEQUENCE_INDEX] = ++command_sequence[robot];
+    }
 
     uint8_t addr[5] = ROBOT_ACTION_ADDR(robot);
     NRF_WriteRegister(NRF_REG_TX_ADDR, addr, 5);
     NRF_WriteRegister(NRF_REG_RX_ADDR_P0, addr, 5);
     NRF_EnterMode(NRF_MODE_STANDBY1);
     NRF_WriteRegisterByte(NRF_REG_STATUS, NRF_STATUS_FLAGS);
-    NRF_WritePayload(data, len);
+    NRF_WritePayload(payload, len);
     NRF_EnterMode(NRF_MODE_TX);
 
     uint8_t status = 0;
