@@ -349,22 +349,18 @@ void parse_key()
             break;
         case 'S':
             LOG_UI("Straight kicking\r\n");
-            KICKER_SetKickerMode(KICKER_MODE_STRAIGHT);
-            KICKER_SetSpeedTarget(4.0f);
+            KICKER_QueueKick(KICKER_MODE_STRAIGHT, 4.0f);
             KICKER_KickStartSpeed();
             break;
         case 'C':
             LOG_UI("Chipper kicking\r\n");
-            KICKER_SetKickerMode(KICKER_MODE_CHIPPER);
-            KICKER_SetSpeedTarget(6.0f);
+            KICKER_QueueKick(KICKER_MODE_CHIPPER, 6.0f);
             KICKER_KickStartSpeed();
             break;
         case 'I': ;
             KICKER_Settings *set = KICKER_GetSettings();
             LOG_UI("Kicking at %.2f m/s \r\n", (double)set->kick_mps_target);
-            KICKER_SetKickerMode(KICKER_MODE_STRAIGHT);
-            KICKER_SetSpeedTarget(set->kick_mps_target);
-            KICKER_SetKickOnIRBreak(true);
+            KICKER_QueueKick(KICKER_MODE_STRAIGHT, set->kick_mps_target);
             break;
         case 'P': // Print vars
         {
