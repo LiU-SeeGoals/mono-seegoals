@@ -18,10 +18,18 @@ func runAStar(start, goal info.Position, obstacles []Obstacle, cfg RRTConfig) []
 }
 
 // reconstructPath follows parent indices back from the goal node and returns
-// the path in start→goal order.
+// the path in start→goal order. The start node has parent -1.
 func reconstructPath(nodes []info.Position, parent []int, goalIdx int) []info.Position {
-	// TODO
-	return nil
+	var path []info.Position
+	for i := goalIdx; i != -1; i = parent[i] {
+		path = append(path, nodes[i])
+	}
+
+	// We walked goal→start, so reverse it.
+	for a, b := 0, len(path)-1; a < b; a, b = a+1, b-1 {
+		path[a], path[b] = path[b], path[a]
+	}
+	return path
 }
 
 // astarItem is one entry in the open set: a node index and its f = g + h score.
