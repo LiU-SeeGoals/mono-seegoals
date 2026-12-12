@@ -104,6 +104,8 @@ void Button_Panel_ADC()
 
     // Now that we have the raw ADC value we check it against the press_values to see which was pressed
 
+    LOG_INFO("RAW=%d\r\n", raw);
+    
     if (raw < NOISE_FILTER)
     {
         button_handled = false;
@@ -134,7 +136,7 @@ void Button_Panel_ADC()
     {
         LOG_INFO("ADC2 VALUE: %u DETERMINED TO BE KICKER BUTTON \r\n", raw);
         
-        // Button_Kicker();
+        Button_Kicker();
     }
     else if (DRIBBLER_LOWER < raw && raw < DRIBBLER_UPPER)
     {
