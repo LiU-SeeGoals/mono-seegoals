@@ -53,3 +53,30 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 -B -m unittest discover -s scripts/tests -v
+
+  firmware:
+    name: Firmware (robot + basestation build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The robot build needs the nanopb submodule.
+          submodules: true
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi \
+            protobuf-compiler python3-protobuf
+      - name: Configure
+        run: cmake -S firmware -B firmware/build
+      - name: Build
+        run: cmake --build firmware/build --target robot basestation -j "$(nproc)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.sha }}
+          path: |
+            firmware/build/*.bin
+            firmware/build/*.hex
+            firmware/build/*.elf
+          if-no-files-found: error
