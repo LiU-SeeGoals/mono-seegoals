@@ -45,9 +45,6 @@ C_SOURCES =  \
 ../../Libraries/fw-shared-modules/Src/log.c \
 ../../Libraries/nRF24L01P-lib/nrf24l01.c \
 ../../Libraries/proto-messages/robot_action/robot_action.pb.c \
-../../Libraries/nanopb/Src/pb_common.c \
-../../Libraries/nanopb/Src/pb_decode.c \
-../../Libraries/nanopb/Src/pb_encode.c \
 ../../CM7/Core/Src/stm32h7xx_it.c \
 ../../CM7/Core/Src/stm32h7xx_hal_msp.c \
 ../../Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_cortex.c \
@@ -142,8 +139,7 @@ C_INCLUDES =  \
 -I../../Drivers/CMSIS/DSP/Include \
 -I../../Drivers/CMSIS/Include \
 -I../../Libraries/nRF24L01P-lib \
--I../../Libraries/proto-messages/robot_action \
--I../../Libraries/nanopb/Inc
+-I../../Libraries/proto-messages/robot_action
 
 # compile gcc flags
 ASFLAGS = $(MCU) $(AS_DEFS) $(AS_INCLUDES) $(OPT) -Wall -fdata-sections -ffunction-sections

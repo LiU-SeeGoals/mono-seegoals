@@ -7,7 +7,6 @@
 #include <nrf24l01.h>
 #include <nrf_helper_defines.h>
 #include "robot_command.h"
-#include <robot_action.pb-c.h>
 #include <stdint.h>
 #include <stdio.h>
 
