@@ -1,6 +1,10 @@
 package pathplanner
 
-import "github.com/LiU-SeeGoals/controller/internal/info"
+import (
+	"math"
+
+	"github.com/LiU-SeeGoals/controller/internal/info"
+)
 
 // Visibility-graph construction for the A* planner (see astar.go).
 //
@@ -11,8 +15,10 @@ import "github.com/LiU-SeeGoals/controller/internal/info"
 const (
 	// visRingNodes is the number of graph nodes placed around each disc.
 	visRingNodes = 8
-	// visMargin is extra clearance (mm) between graph nodes and obstacles.
-	visMargin = 20.0
+	// visMargin is extra clearance (mm) between graph edges and obstacles.
+	// It must be larger than PathClearanceMargin, or IsPathClear rejects the
+	// edges between neighbouring ring nodes.
+	visMargin = 40.0
 )
 
 // graphNodes returns all obstacle-hugging nodes (without start and goal),
@@ -25,8 +31,20 @@ func graphNodes(obstacles []Obstacle, cfg RRTConfig) []info.Position {
 // ringNodes returns visRingNodes points on a circle around a disc obstacle,
 // far enough out that edges between neighbouring points don't cut the disc.
 func ringNodes(obstacle Obstacle) []info.Position {
-	// TODO
-	return nil
+	// The edge between two neighbours is closest to the centre at its middle,
+	// at radius*cos(π/visRingNodes). Divide by that so the middle of each edge
+	// is still Size+visMargin away.
+	radius := (obstacle.Size + visMargin) / math.Cos(math.Pi/visRingNodes)
+
+	nodes := make([]info.Position, 0, visRingNodes)
+	for i := 0; i < visRingNodes; i++ {
+		angle := 2 * math.Pi * float64(i) / visRingNodes
+		nodes = append(nodes, info.Position{
+			X: obstacle.Position.X + radius*math.Cos(angle),
+			Y: obstacle.Position.Y + radius*math.Sin(angle),
+		})
+	}
+	return nodes
 }
 
 // rectCornerNodes returns one point just outside each corner of a
