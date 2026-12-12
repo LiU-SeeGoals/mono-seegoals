@@ -59,15 +59,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          # The robot build needs the nanopb submodule.
-          submodules: true
       - name: Install toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-arm-none-eabi libnewlib-arm-none-eabi \
-            protobuf-compiler python3-protobuf
+            gcc-arm-none-eabi libnewlib-arm-none-eabi
       - name: Configure
         run: cmake -S firmware -B firmware/build
       - name: Build

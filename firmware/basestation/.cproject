@@ -65,8 +65,6 @@
 									<listOptionValue builtIn="false" value="../Drivers/BSP/Components/lan8742"/>
 									<listOptionValue builtIn="false" value="../Libraries/fw-shared-modules/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/nRF24L01P-lib"/>
-									<listOptionValue builtIn="false" value="../Libraries/proto-messages/proto_c"/>
-									<listOptionValue builtIn="false" value="../Libraries/protobuf"/>
 								</option>
 								<inputType id="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c.1389748049" superClass="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c"/>
 							</tool>
@@ -113,8 +111,6 @@
 								<listOptionValue builtIn="false" value="../Drivers/BSP/Components/lan8742"/>
 								<listOptionValue builtIn="false" value="../Libraries/fw-shared-modules/Inc"/>
 								<listOptionValue builtIn="false" value="../Libraries/nRF24L01P-lib"/>
-								<listOptionValue builtIn="false" value="../Libraries/proto-messages/proto_c"/>
-								<listOptionValue builtIn="false" value="../Libraries/protobuf"/>
 							</option>
 							<inputType id="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c.571510410" superClass="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c"/>
 						</tool>
@@ -125,8 +121,6 @@
 						<entry excluding="nRF24L01P-lib/examples" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Drivers"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Libraries/fw-shared-modules/Src"/>
 						<entry excluding="examples" flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Libraries/nRF24L01P-lib"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Libraries/proto-messages/proto_c"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Libraries/protobuf"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Middlewares"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="NetXDuo"/>
 					</sourceEntries>
