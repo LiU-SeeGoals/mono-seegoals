@@ -267,19 +267,8 @@ int main(void)
     UI_Init(&huart3);
     ITR_Init();
     LOG_INFO("Discharging kicker\r\n");
-    const int DISCHARGE_AMNT = 40;
     COMMON_buzzer_warning_with_delay();
-
-    for (int i = 0; i < DISCHARGE_AMNT; i++)
-    {
-        if (i % 20 == 0)
-        {
-            LOG_INFO("Discharging %d of %d\r\n",i, DISCHARGE_AMNT - 1);
-        }
-
-        KICKER_KickSafe();
-        HAL_Delay(40);
-    }
+    KICKER_SafeDischarge();
 
     STATE_calibrate_imu_gyr();
     HAL_TIM_Base_Start_IT(&htim12);
@@ -312,6 +301,11 @@ int main(void)
     while (1) {
 
         KICKER_Process();
+
+        if (!COM_Update())
+        {
+            NAV_HandleConnectionLost();
+        }
 
     /* USER CODE END WHILE */
 

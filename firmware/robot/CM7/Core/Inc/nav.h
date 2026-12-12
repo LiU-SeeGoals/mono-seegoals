@@ -67,6 +67,14 @@ void NAV_Stop();
 void NAV_HandleCommand(RobotCommand* cmd);
 
 /**
+ * Call when no command has been received for COM_BASESTATION_TIMEOUT_MS.
+ * If charging was turned on by a kick command, disarms the kicker and
+ * safely discharges it. The next kick command turns charging on again.
+ * Blocking, don't call from an interrupt.
+ */
+void NAV_HandleConnectionLost(void);
+
+/**
  * Disables the pwm output to the motors.
  */
 void NAV_StopMovement();

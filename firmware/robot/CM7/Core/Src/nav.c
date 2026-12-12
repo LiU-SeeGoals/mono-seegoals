@@ -1,4 +1,5 @@
 #include "nav.h"
+#include "com.h"
 #include "common.h"
 #include "kicker.h"
 #include "pos_follow.h"
@@ -25,7 +26,7 @@ const float CONTROL_TIM_FREQ = 200000000;
 float CONTROL_FREQ; // set in init
 static MovementType currentMovementType = NAV_POSITION_MOVEMENT;
 static uint8_t dribblerRunning = false;
-static bool auto_charge_enabled = false;
+static volatile bool auto_charge_enabled = false;
 
 /* Private functions declarations */
 void set_motors(float m1, float m2, float m3, float m4);
@@ -357,6 +358,30 @@ void NAV_HandleCommand(RobotCommand* cmd)
         LOG_ERROR("Not known command: %i\r\n", cmd->action_type);
         break;
     }
+}
+
+void NAV_HandleConnectionLost(void)
+{
+    // The flag and the disarm are done with interrupts off so a kick
+    // command arriving at the same time can't turn charging back on halfway.
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+
+    if (!auto_charge_enabled) {
+        if (primask == 0U) {
+            __enable_irq();
+        }
+        return;
+    }
+    auto_charge_enabled = false;
+    KICKER_Disarm();
+
+    if (primask == 0U) {
+        __enable_irq();
+    }
+
+    LOG_INFO("No command for %d ms, disarming and discharging kicker\r\n", COM_BASESTATION_TIMEOUT_MS);
+    KICKER_SafeDischarge();
 }
 
 /*
