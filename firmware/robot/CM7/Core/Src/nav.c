@@ -25,7 +25,7 @@ const float CONTROL_TIM_FREQ = 200000000;
 float CONTROL_FREQ; // set in init
 static MovementType currentMovementType = NAV_POSITION_MOVEMENT;
 static uint8_t dribblerRunning = false;
-static bool software_connected = false;
+static bool auto_charge_enabled = false;
 
 /* Private functions declarations */
 void set_motors(float m1, float m2, float m3, float m4);
@@ -273,15 +273,6 @@ void NAV_EnableMovement() { robot_cmd.movement_enabled = 1; }
 
 void NAV_HandleCommand(RobotCommand* cmd)
 {
-    // Enable auto charging on the first command from software,
-    // so it doesn't have to be turned on by hand through the UI.
-    if (!software_connected) {
-        software_connected = true;
-        LOG_INFO("First software command received, enabling automatic kicker charging\r\n");
-        KICKER_SetRechargeAutomatically(true);
-        KICKER_ChargeStart();
-    }
-
     switch (cmd->action_type) {
     case ACTION_TYPE_STOP:
         NAV_DisableMovement();
@@ -308,6 +299,15 @@ void NAV_HandleCommand(RobotCommand* cmd)
     case ACTION_TYPE_ROTATE:
         break;
     case ACTION_TYPE_KICK: ;
+
+        // Enable auto charging on the first kick command from software,
+        // so it doesn't have to be turned on by hand through the UI.
+        if (!auto_charge_enabled) {
+            auto_charge_enabled = true;
+            LOG_INFO("First kick command received, enabling automatic kicker charging\r\n");
+            KICKER_SetRechargeAutomatically(true);
+            KICKER_ChargeStart();
+        }
 
         /*
         // First bit is set -> hard/soft kick
