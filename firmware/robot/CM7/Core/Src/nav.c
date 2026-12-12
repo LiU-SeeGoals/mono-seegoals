@@ -325,10 +325,25 @@ void NAV_HandleCommand(RobotCommand* cmd)
             KICKER_SetKickerMode(KICKER_STRAIGHT);
         }
         */
-        float speed = (float)(cmd->kick_speed & 0x0FFF) / 100.0f;
-        KICKER_SetKickerMode(KICKER_MODE_STRAIGHT);
-        KICKER_SetKickOnIRBreak(true);
-        KICKER_SetSpeedTarget(speed);
+        float speed_mps = (float)(cmd->kick_speed & 0x03FF) / 100.0f;
+        KickerMode kickmode;
+
+        if (check_bit(cmd->kick_speed, 10U))
+        {
+            kickmode = KICKER_MODE_CHIPPER;
+        }
+        else
+        {
+            kickmode = KICKER_MODE_STRAIGHT;
+        }
+
+        if (check_bit(cmd->kick_speed, 11U))
+        {
+            KICKER_QueueKick(kickmode, speed_mps);
+        }
+        else {
+            KICKER_CancelQueuedKick();
+        }
 
         NAV_SetMovement(cmd, NAV_POSITION_MOVEMENT);
         break;

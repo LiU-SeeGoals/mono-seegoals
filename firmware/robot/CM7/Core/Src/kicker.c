@@ -556,9 +556,7 @@ int KICKER_GetDischargeUs(float speed_mps)
      * A linear search is appropriate here because the table contains
      * only 24 entries. The worst case is 23 comparisons.
      */
-    for (size_t upper_index = 1U;
-         upper_index < KICKER_LOOKUP_SIZE;
-         ++upper_index)
+    for (size_t upper_index = 1U; upper_index < KICKER_LOOKUP_SIZE; ++upper_index)
     {
         const KICKER_SpeedLookupEntry *lower =
             &kicker_speed_lookup[upper_index - 1U];
