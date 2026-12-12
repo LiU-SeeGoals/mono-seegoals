@@ -31,6 +31,7 @@ type BaseStationClient struct {
 	wake          chan struct{}
 	hasBeenInited bool
 	telemetry     *RobotTelemetryClient
+	kicks         kickCanceller
 }
 
 // NewBaseStationClientWithConnections constructs a client bound to explicit
@@ -160,14 +161,15 @@ func (b *BaseStationClient) sendCommands() {
 		entry := b.queue[0]
 		b.queue = b.queue[1:]
 		b.queueMutex.Unlock()
-		cmd := entry.cmd
-		encoded, err := cmd.Encode()
-		if err != nil {
-			fmt.Printf("Failed to encode command for robot %d: %v\n", cmd.RobotID, err)
-			continue
-		}
-		if err := b.sendMessage(encoded); err != nil {
-			fmt.Printf("Unable to send robot command: %v\n", err)
+		for _, cmd := range b.kicks.outgoing(entry.cmd) {
+			encoded, err := cmd.Encode()
+			if err != nil {
+				fmt.Printf("Failed to encode command for robot %d: %v\n", cmd.RobotID, err)
+				continue
+			}
+			if err := b.sendMessage(encoded); err != nil {
+				fmt.Printf("Unable to send robot command: %v\n", err)
+			}
 		}
 	}
 }

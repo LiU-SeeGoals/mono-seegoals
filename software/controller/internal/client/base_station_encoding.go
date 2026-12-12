@@ -14,7 +14,8 @@ import (
 //
 //	[0]     action type (robot_action.ActionType)
 //	[1]     robot ID
-//	[2-3]   kick speed (int16, cm/s; firmware reads the low 12 bits)
+//	[2-3]   kick (int16): bits 0-9 speed in cm/s, bit 10 chip, bit 11 kick on
+//	        IR break (clear cancels a queued kick)
 //	[4-7]   current X, Y (int16, mm)
 //	[8-11]  destination X, Y (int16, mm)
 //	[12-15] direction X, Y (int16, raw)
@@ -42,7 +43,9 @@ const (
 	offsetDestW      = 20
 	offsetMaxSpeed   = 22
 
-	maxKickSpeedCmPerSec = 0x0FFF
+	maxKickSpeedCmPerSec = 0x03FF
+	kickFlagChip         = 1 << 10
+	kickFlagOnIRBreak    = 1 << 11
 )
 
 // BaseStationCommand is one decoded wire frame. Values keep the integer and
@@ -68,7 +71,7 @@ func BaseStationCommandFor(a action.Action) (BaseStationCommand, bool) {
 	case *action.Stop:
 		return BaseStationCommand{Kind: robot_action.ActionType_STOP_ACTION, RobotID: int32(a.Id)}, true
 	case *action.Kick:
-		return BaseStationCommand{Kind: robot_action.ActionType_KICK_ACTION, RobotID: int32(a.Id), KickSpeed: kickSpeedCmPerSec(a.KickSpeed)}, true
+		return BaseStationCommand{Kind: robot_action.ActionType_KICK_ACTION, RobotID: int32(a.Id), KickSpeed: kickField(a.KickSpeed, false)}, true
 	case *action.Init:
 		return BaseStationCommand{Kind: robot_action.ActionType_INIT_ACTION, RobotID: int32(a.Id)}, true
 	case *action.MoveTo:
@@ -85,7 +88,7 @@ func BaseStationCommandFor(a action.Action) (BaseStationCommand, bool) {
 			// The firmware's kick action keeps position control while arming
 			// kick-on-IR-break and preserves dribbler state, so Aux stays zero.
 			cmd.Kind = robot_action.ActionType_KICK_ACTION
-			cmd.KickSpeed = kickSpeedCmPerSec(a.KickSpeed)
+			cmd.KickSpeed = kickField(a.KickSpeed, a.KickAngle > 0)
 		} else if a.Dribble {
 			cmd.Aux = 1
 		}
@@ -121,6 +124,62 @@ func BaseStationCommandFor(a action.Action) (BaseStationCommand, bool) {
 func kickSpeedCmPerSec(mps float32) int32 {
 	cms := int32(math.Round(float64(mps) * 100))
 	return min(max(cms, 1), maxKickSpeedCmPerSec)
+}
+
+func kickField(mps float32, chip bool) int32 {
+	field := kickSpeedCmPerSec(mps) | kickFlagOnIRBreak
+	if chip {
+		field |= kickFlagChip
+	}
+	return field
+}
+
+const kickCancelRepeats = 3
+
+type kickCanceller struct {
+	cancelsLeft map[int32]int
+	lastPose    map[int32]BaseStationCommand
+}
+
+func (k *kickCanceller) outgoing(cmd BaseStationCommand) []BaseStationCommand {
+	if k.cancelsLeft == nil {
+		k.cancelsLeft = make(map[int32]int)
+		k.lastPose = make(map[int32]BaseStationCommand)
+	}
+	id := cmd.RobotID
+	switch cmd.Kind {
+	case robot_action.ActionType_KICK_ACTION:
+		k.lastPose[id] = cmd
+		if cmd.KickSpeed&kickFlagOnIRBreak != 0 {
+			k.cancelsLeft[id] = kickCancelRepeats
+		}
+	case robot_action.ActionType_MOVE_TO_ACTION:
+		k.lastPose[id] = cmd
+		if k.cancelsLeft[id] > 0 {
+			k.cancelsLeft[id]--
+			return []BaseStationCommand{cancelKickAt(cmd)}
+		}
+	case robot_action.ActionType_STOP_ACTION:
+		if k.cancelsLeft[id] > 0 {
+			k.cancelsLeft[id]--
+			return []BaseStationCommand{cancelKickAt(k.lastPose[id]), cmd}
+		}
+	}
+	return []BaseStationCommand{cmd}
+}
+
+func cancelKickAt(pose BaseStationCommand) BaseStationCommand {
+	return BaseStationCommand{
+		Kind:     robot_action.ActionType_KICK_ACTION,
+		RobotID:  pose.RobotID,
+		PosX:     pose.PosX,
+		PosY:     pose.PosY,
+		PosW:     pose.PosW,
+		DestX:    pose.DestX,
+		DestY:    pose.DestY,
+		DestW:    pose.DestW,
+		MaxSpeed: pose.MaxSpeed,
+	}
 }
 
 func (c BaseStationCommand) isMotion() bool {

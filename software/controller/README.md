@@ -168,6 +168,18 @@ The basestation writes a per-robot sequence number into byte 31 of every
 command before transmitting it, so two consecutive packets to a robot are never
 identical and the nRF24 duplicate filter never drops a command.
 
+### Robot kicking
+
+Bytes 2-3 of a kick command hold the ball speed in cm/s in bits 0-9 (at most
+10.23 m/s), bit 10 to use the chipper and bit 11 to queue the kick. A queued
+kick fires when the ball breaks the robot's IR beam, and the robot keeps it
+queued until then or until a kick command with bit 11 clear cancels it. Every
+kick the controller sends sets bit 11. After a robot gets one, its next three
+MoveTo or Stop commands also cancel the queued kick, so it does not kick once
+the AI stops asking for it: a MoveTo goes out as a cancel with the same target,
+and a Stop goes out right after a cancel. The cancel is sent three times because
+the radio does not resend lost packets.
+
 <!-- ## Docker environment
 The docker environment should be used for local development. It uses sim to simulate the game.
 
