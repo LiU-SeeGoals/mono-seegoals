@@ -62,6 +62,7 @@ type MoveToPosition struct {
 // NewMoveToPosition creates a new instance.
 func NewMoveToPosition(team info.Team, id info.ID, dest info.Position) *MoveToPosition {
 	rrtConfig := pathplanner.RRTConfig{
+		Mode:               pathplanner.ModeAStar, // LOCAL TEST ONLY, do not commit
 		MaxIterations:      1000,
 		StepSize:           50.0,
 		GoalBias:           0.05,
