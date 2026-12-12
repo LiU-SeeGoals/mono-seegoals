@@ -2,7 +2,7 @@ This is the firmware for the Raspberry Pi Pico 2:s that live on our encoder coun
 # Building & Flashing:
 ## Installation:
 Make sure that you have a Rust toolchain installed I recommend using `rustup` and will assume that you are using it in the following steps.
-1. Install the `rustup` package from your system package manager (e.g. `apt install rustup`). If you don't have it available check out the [rust installation instructions.](https://rust-lang.org/tools/install/)
+1. Install the `rustup` package from your system package manager (e.g. `apt install rustup`). If you don't have it available check out the [rust installation instructions.](https://rust-lang.org/tools/install/). Then run `rustup default stable` to install the stable toolchain.
 2. Install the rust version for thumbv8m: `rustup target add thumbv8m.main-none-eabihf`
 3. Install probe-rs for flashing the chips. (I install with `cargo install probe-rs-tools --locked` this will build from source, if you prefer another method check out the [official instructions](https://probe.rs/docs/getting-started/installation/).)
 4. In this directory run: `cargo build`,  if this worked your Rust installation should be ready.
