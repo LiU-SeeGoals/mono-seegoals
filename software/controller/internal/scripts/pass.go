@@ -29,10 +29,23 @@ func Pass(s *scripting.Script) {
 		{id: info.ID(3), pos: info.Position{X: 1000, Y: 1000}},
 	}
 	
-	s.PlaceBall(info.Position{X: -900, Y: 1000})
+	s.PlaceBall(info.Position{X: -800, Y: 1000})
 	for _, robot := range stations {
-		s.Place(robot.id, robot.pos)
+		moveAct := activity.NewMoveToPosition(s.Team(), robot.id, robot.pos)
+		s.Do(moveAct)
+		arrived := s.WaitUntil(func(*info.GameInfo) bool {
+			pos, ok := s.Robot(robot.id)
+			return ok && pos.Dist2d(robot.pos) < reached
+		}, 10*time.Second)
+		s.Stop(robot.id)
+		if !arrived {
+			fmt.Println("FAIL: didn't arrive to starting position")
+			return
+		}
+		s.Wait(pause)
 	}
+
+	fmt.Println("All robots at their stations")
 
 	for i := 0; i < passes; i++ {
 		if !doPass(s, stations[i % len(stations)], stations[(i + 1) % len(stations)]) { return }
@@ -56,7 +69,7 @@ func doPass(s *scripting.Script, passer station, receiver station) bool {
 	if !ok { return false }
 
 	kick := activity.NewKickBall(s.Team(), passer.id, receiverPos)
-	kick.SetKickSpeed(1.8)
+	kick.SetKickSpeed(1.5)
 	s.Do(kick)
 
 	passerHasBall := s.WaitUntil(func(*info.GameInfo) bool {
