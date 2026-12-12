@@ -38,8 +38,17 @@ const (
 	defaultBallApproachRobotIgnoreDistance = 500.0  // mm, robot close enough to accept robot contact
 )
 
+// PlannerMode selects the algorithm PlanPath uses for a full plan.
+type PlannerMode int
+
+const (
+	ModeRRT   PlannerMode = iota // 0: the default
+	ModeAStar                    // 1: A* on a visibility graph (astar.go)
+)
+
 // RRTConfig holds parameters for the RRT algorithm and optional persistence gating.
 type RRTConfig struct {
+	Mode               PlannerMode // zero value = ModeRRT
 	MaxIterations      int
 	StepSize           float64
 	GoalBias           float64
@@ -193,19 +202,23 @@ func (p *Planner) PlanPath(
 		}
 	}
 
-	// Full RRT
-	startNode := &RRTNode{position: myPos, parent: nil}
-	nodes := []*RRTNode{startNode}
-	goalNode := runRRT(nodes, obstacles, finalDestination, cfg)
-	if goalNode == nil {
+	// Full plan
+	var path []info.Position
+	if cfg.Mode == ModeAStar {
+		path = runAStar(myPos, finalDestination, obstacles, cfg)
+	}
+	if len(path) == 0 { // RRT mode, or A* found nothing: RRT samples gaps A* has no node for
+		startNode := &RRTNode{position: myPos, parent: nil}
+		goalNode := runRRT([]*RRTNode{startNode}, obstacles, finalDestination, cfg)
+		for cur := goalNode; cur != nil; cur = cur.parent {
+			path = append([]info.Position{cur.position}, path...)
+		}
+	}
+	if len(path) == 0 {
 		p.mu.Lock()
 		delete(p.session, id)
 		p.mu.Unlock()
 		return nil
-	}
-	path := []info.Position{}
-	for cur := goalNode; cur != nil; cur = cur.parent {
-		path = append([]info.Position{cur.position}, path...)
 	}
 	path = shortcutPath(path, obstacles, PathClearanceMargin)
 	path = clampPathToPlanningBounds(path, cfg)
