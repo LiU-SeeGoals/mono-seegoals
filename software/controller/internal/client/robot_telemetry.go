@@ -10,6 +10,7 @@ import (
 
 	"github.com/LiU-SeeGoals/controller/internal/config"
 	"github.com/LiU-SeeGoals/proto_go/robot_action"
+	"golang.org/x/net/ipv4"
 )
 
 const (
@@ -145,10 +146,28 @@ func (c *RobotTelemetryClient) Connect() error {
 	if err != nil {
 		return err
 	}
+	if iface == nil {
+		joinOnAllInterfaces(conn, c.addr.IP)
+	}
 	c.conn = conn
 
 	go c.receive()
 	return nil
+}
+
+func joinOnAllInterfaces(conn *net.UDPConn, group net.IP) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return
+	}
+	packetConn := ipv4.NewPacketConn(conn)
+	for i := range ifaces {
+		iface := &ifaces[i]
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		_ = packetConn.JoinGroup(iface, &net.UDPAddr{IP: group})
+	}
 }
 
 func (c *RobotTelemetryClient) Get(robotID int) (RobotTelemetry, bool) {
