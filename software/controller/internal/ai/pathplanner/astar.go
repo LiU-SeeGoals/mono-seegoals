@@ -8,7 +8,12 @@ import "github.com/LiU-SeeGoals/controller/internal/info"
 // the visibility graph, starting with start and ending with goal. It returns
 // nil if no path exists.
 func runAStar(start, goal info.Position, obstacles []Obstacle, cfg RRTConfig) []info.Position {
-	// TODO: direct shot, build nodes, search with astarQueue, reconstructPath.
+	// Direct shot: same check as connectToGoalIfClear in planner.go.
+	if isNodeValid(goal, obstacles, false) && IsPathClear(start, goal, obstacles, PathClearanceMargin) {
+		return []info.Position{start, goal}
+	}
+
+	// TODO: build nodes, search with astarQueue, reconstructPath.
 	return nil
 }
 

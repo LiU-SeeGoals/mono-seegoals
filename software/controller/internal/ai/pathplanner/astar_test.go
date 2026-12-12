@@ -1,9 +1,20 @@
 package pathplanner
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/LiU-SeeGoals/controller/internal/info"
+)
 
 func TestAStarDirectPathWhenClear(t *testing.T) {
-	t.Skip("TODO: no obstacles → path is exactly [start, goal]")
+	start := info.Position{X: 0, Y: 0}
+	goal := info.Position{X: 1000, Y: 500}
+
+	path := runAStar(start, goal, nil, RRTConfig{})
+
+	if len(path) != 2 || path[0] != start || path[1] != goal {
+		t.Fatalf("expected [start, goal], got %v", path)
+	}
 }
 
 func TestAStarGoesAroundRobot(t *testing.T) {
