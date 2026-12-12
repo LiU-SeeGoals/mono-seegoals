@@ -1,6 +1,11 @@
 package pathplanner
 
-import "github.com/LiU-SeeGoals/controller/internal/info"
+import (
+	"container/heap"
+	"math"
+
+	"github.com/LiU-SeeGoals/controller/internal/info"
+)
 
 // A* search over the visibility graph built in visgraph.go.
 
@@ -13,8 +18,49 @@ func runAStar(start, goal info.Position, obstacles []Obstacle, cfg RRTConfig) []
 		return []info.Position{start, goal}
 	}
 
-	// TODO: build nodes, search with astarQueue, reconstructPath.
-	return nil
+	// Graph: start is node 0, goal is node 1, then every obstacle-hugging node.
+	const startIdx, goalIdx = 0, 1
+	nodes := append([]info.Position{start, goal}, graphNodes(obstacles, cfg)...)
+
+	g := make([]float64, len(nodes))   // best distance found from start to each node
+	parent := make([]int, len(nodes))  // node we came from on that best route
+	closed := make([]bool, len(nodes)) // true once a node's g is final
+	for i := range nodes {
+		g[i] = math.Inf(1)
+		parent[i] = -1
+	}
+	g[startIdx] = 0
+
+	open := &astarQueue{}
+	heap.Push(open, astarItem{node: startIdx, f: distanceBetween(start, goal)})
+
+	for open.Len() > 0 {
+		cur := heap.Pop(open).(astarItem).node
+		if closed[cur] {
+			continue // an older, worse copy of a node we already finished
+		}
+		if cur == goalIdx {
+			return reconstructPath(nodes, parent, goalIdx)
+		}
+		closed[cur] = true
+
+		for n := range nodes {
+			if closed[n] {
+				continue
+			}
+			newG := g[cur] + distanceBetween(nodes[cur], nodes[n])
+			if newG >= g[n] {
+				continue // not shorter than what we already have
+			}
+			if !IsPathClear(nodes[cur], nodes[n], obstacles, PathClearanceMargin) {
+				continue
+			}
+			g[n] = newG
+			parent[n] = cur
+			heap.Push(open, astarItem{node: n, f: newG + distanceBetween(nodes[n], goal)})
+		}
+	}
+	return nil // queue empty: the goal can't be reached
 }
 
 // reconstructPath follows parent indices back from the goal node and returns
