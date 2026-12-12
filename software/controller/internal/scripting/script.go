@@ -266,3 +266,12 @@ func (s *Script) waitPlaced(name string, target info.Position, teleport func(), 
 		s.NextFrame()
 	}
 }
+
+func (s *Script) Get_vel() info.Position{
+	now := s.gi.Now()
+	ballVel, ok := s.gi.State.GetTrackedBall().GetFreshTrackedVelocity(now, 1000*time.Millisecond)
+	if !ok{
+		fmt.Println("fel")
+	}
+	return ballVel
+}
