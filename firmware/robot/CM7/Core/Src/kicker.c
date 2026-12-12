@@ -14,7 +14,7 @@
 
 #define DISCHARGE_STRAIGHT_PASS_US 88
 #define DISCHARGE_STRAIGHT_GOAL_US 120
-#define DISCHARGE_CHIP_PASS_US 150
+#define DISCHARGE_CHIP_PASS_US 500
 
 #define KICKER_ADC_CHARGE_VALUE 2600 // On very large discharge wait times won't straight shoot past 6.50 m/s (No dribbler)
 #define KICKER_BOARD_ADC_CODE 0x08
@@ -23,6 +23,7 @@
 
 #define KICKER_LOOKUP_MIN_SPEED_MPS 0.75f
 #define KICKER_LOOKUP_MAX_SPEED_MPS 6.27f
+#define KICKER_CHIPPER_INCREASE 50U
 
 #define KICKER_LOOKUP_SIZE (sizeof(kicker_speed_lookup) / sizeof(kicker_speed_lookup[0]))
 

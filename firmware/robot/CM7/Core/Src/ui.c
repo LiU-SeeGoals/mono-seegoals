@@ -332,6 +332,8 @@ void parse_key()
             break;
         }
     } else if (current_state == state_kicker) {
+        KICKER_Settings *set = KICKER_GetSettings();
+
         switch (key) {
         case 'T':
             bool value = !KICKER_get_recharge_automatically();
@@ -347,19 +349,18 @@ void parse_key()
             KICKER_SetSpeedTarget(0.0f);
             KICKER_KickStartSpeed();
             break;
-        case 'S':
-            LOG_UI("Straight kicking\r\n");
-            KICKER_QueueKick(KICKER_MODE_STRAIGHT, 4.0f);
+        case 'S': ;
+            LOG_UI("Straight kick at %.2f m/s\r\n", (double)set->kick_mps_target);
+            KICKER_QueueKick(KICKER_MODE_STRAIGHT, set->kick_mps_target);
             KICKER_KickStartSpeed();
             break;
-        case 'C':
-            LOG_UI("Chipper kicking\r\n");
-            KICKER_QueueKick(KICKER_MODE_CHIPPER, 6.0f);
+        case 'C': ;
+            LOG_UI("Chipper kick at %.2f m/s\r\n", (double)set->kick_mps_target);
+            KICKER_QueueKick(KICKER_MODE_CHIPPER, set->kick_mps_target);
             KICKER_KickStartSpeed();
             break;
         case 'I': ;
-            KICKER_Settings *set = KICKER_GetSettings();
-            LOG_UI("Kicking at %.2f m/s \r\n", (double)set->kick_mps_target);
+            LOG_UI("Kicking at %.2f m/s on IR break\r\n", (double)set->kick_mps_target);
             KICKER_QueueKick(KICKER_MODE_STRAIGHT, set->kick_mps_target);
             break;
         case 'P': // Print vars
