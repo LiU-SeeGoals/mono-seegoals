@@ -1,6 +1,7 @@
 #include "com.h"
 
 /* Private includes */
+#include "kicker.h"
 #include "log.h"
 #include "main.h"
 #include "nav.h"
@@ -28,6 +29,7 @@ static int nRFon = 0;
 static volatile uint8_t ping_ack;
 volatile uint8_t last_rec_id = 0xff;
 volatile uint32_t last_rec_time = 0;
+static bool software_connected = false;
 
 /*
  * Public functions implementations
@@ -270,6 +272,15 @@ static void parse_controller_packet(uint8_t* payload, uint8_t len)
     if (!robot_command_decode(payload, &cmd)) {
         LOG_DEBUG("Failed to decode robot command\r\n");
         return;
+    }
+
+    // Enable auto charging on the first command from software,
+    // so it doesn't have to be turned on by hand through the UI.
+    if (!software_connected) {
+        software_connected = true;
+        LOG_INFO("First software command received, enabling automatic kicker charging\r\n");
+        KICKER_SetRechargeAutomatically(true);
+        KICKER_ChargeStart();
     }
 
     NAV_HandleCommand(&cmd);
