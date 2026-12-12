@@ -11,8 +11,6 @@ const (
 	EventBallApproaching state_machine.EventName = "BALL_APPROACHING"
 	EventBallReceived    state_machine.EventName = "BALL_RECEIVED"
 	EventPassTargeted    state_machine.EventName = "PASS_TARGETED"
-	EventAligned         state_machine.EventName = "ALIGNED"
-	EventMisaligned      state_machine.EventName = "MISALIGNED"
 	EventKicked          state_machine.EventName = "KICKED"
 	EventDeadBallTrapped state_machine.EventName = "DEAD_BALL_TRAPPED"
 	EventAttackerNear    state_machine.EventName = "ATTACKER_NEAR"

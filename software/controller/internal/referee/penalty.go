@@ -1,12 +1,10 @@
 package referee
 
 import (
-	"fmt"
 	"github.com/LiU-SeeGoals/controller/internal/ai"
 	"github.com/LiU-SeeGoals/controller/internal/ai/activity"
 	"github.com/LiU-SeeGoals/controller/internal/frameworks/state_machine"
 	"github.com/LiU-SeeGoals/controller/internal/info"
-	"github.com/LiU-SeeGoals/controller/internal/roles"
 	"math"
 )
 
@@ -18,7 +16,7 @@ type PreparePenalty struct {
 
 type Penalty struct {
 	RefereeInfo
-	penaltyKick       *state_machine.StateMachine
+	kick              *activity.KickBall
 	kickerID          info.ID
 	ballInPlay        bool
 	penaltyMark       info.Position
@@ -62,7 +60,7 @@ func (s *PreparePenalty) Update() state_machine.EventName {
 }
 
 func (s *Penalty) Initialize() {
-	s.penaltyKick = nil
+	s.kick = nil
 	s.kickerID = 0
 	s.ballInPlay = false
 	s.postKickHeading = 0
@@ -76,35 +74,16 @@ func (s *Penalty) Initialize() {
 }
 
 func (s *Penalty) initializeKick() {
-	s.penaltyKick = nil
+	s.kick = nil
 	s.kickerID = 0
 	kickerID, ok := selectPenaltyKicker(s.gi, s.team, s.activeRobots)
 	if !ok {
 		return
 	}
 	s.kickerID = kickerID
-
-	kickPrepareName := state_machine.StateName(fmt.Sprintf("PenaltyKickPrepare ID %d", kickerID))
-	kickName := state_machine.StateName(fmt.Sprintf("PenaltyKick ID %d", kickerID))
-	intent := &PenaltyIntent{
-		gi:     s.gi,
-		target: penaltyKickTargetPosition(s.gi, s.team),
-	}
-	prepareKick := &roles.AlignState{
-		Ctx: intent, Gi: s.gi, Team: s.team, RobotId: kickerID,
-		Name: kickPrepareName, ActivityHandler: s.activityHandler,
-	}
-	kick := &roles.KickState{
-		Ctx: intent, Gi: s.gi, Team: s.team, RobotId: kickerID,
-		Name: kickName, ActivityHandler: s.activityHandler,
-	}
-
-	// AlignBall can orbit around the ball when the attacker starts on the wrong
-	// side. KickBall assumes that alignment has already happened and otherwise
-	// drives directly at a point behind the ball, where it can stall.
-	s.penaltyKick = state_machine.NewStateMachine(prepareKick)
-	s.penaltyKick.AddTransition(kickPrepareName, roles.EventAligned, kick)
-	s.penaltyKick.AddTransition(kickName, roles.EventMisaligned, prepareKick)
+	// Freeze the shot target once when the penalty starts so re-evaluating the
+	// keeper every frame cannot oscillate the shooter between goal corners.
+	s.kick = activity.NewKickBall(s.team, kickerID, penaltyKickTargetPosition(s.gi, s.team))
 }
 
 func (s *Penalty) Update() state_machine.EventName {
@@ -121,12 +100,12 @@ func (s *Penalty) Update() state_machine.EventName {
 	}
 
 	if !s.ballInPlay && gameEvent.TeamWithPossession == s.team &&
-		(s.penaltyKick == nil || !robotIDInList(s.activeRobots, s.kickerID)) {
+		(s.kick == nil || !robotIDInList(s.activeRobots, s.kickerID)) {
 		s.initializeKick()
 	}
 
 	hasKicker := gameEvent.TeamWithPossession == s.team &&
-		s.penaltyKick != nil && robotIDInList(s.activeRobots, s.kickerID)
+		s.kick != nil && robotIDInList(s.activeRobots, s.kickerID)
 	positionPenaltyNonParticipants(
 		s.gi,
 		s.activeRobots,
@@ -147,25 +126,9 @@ func (s *Penalty) Update() state_machine.EventName {
 			s.activityHandler,
 		)
 	} else if hasKicker {
-		s.penaltyKick.Update()
+		s.activityHandler.AddActivity(s.kick)
 	}
 	return state_machine.NoEvent
-}
-
-// PenaltyIntent keeps the selected shot target stable while the robot aligns.
-// Re-evaluating the keeper on every frame can otherwise make the shooter
-// oscillate between both corners of the goal.
-type PenaltyIntent struct {
-	gi     *info.GameInfo
-	target info.Position
-}
-
-func (s *PenaltyIntent) GetTargetPosition() info.Position {
-	return s.target
-}
-
-func (s *PenaltyIntent) GetFromPosition() info.Position {
-	return kickoffBallPosition(s.gi)
 }
 
 func positionPenaltyNonParticipants(

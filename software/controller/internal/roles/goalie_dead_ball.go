@@ -35,17 +35,7 @@ type GoalieCollectDeadBallState struct {
 	activityHandler *ai.ActivityHandler
 }
 
-type GoalieSafeAlignState struct {
-	Gi              *info.GameInfo
-	RobotId         info.ID
-	Team            info.Team
-	Name            state_machine.StateName
-	ActivityHandler *ai.ActivityHandler
-	Ctx             *GoalieSafeClearIntent
-	latch           *activity.AlignLatch
-}
-
-type GoalieSafeKickState struct {
+type GoalieSafeClearState struct {
 	Name            state_machine.StateName
 	RobotId         info.ID
 	Team            info.Team
@@ -129,69 +119,42 @@ func (s *GoalieCollectDeadBallState) Update() state_machine.EventName {
 	return state_machine.NoEvent
 }
 
-func (s *GoalieSafeAlignState) Initialize() {
-	s.latch = &activity.AlignLatch{}
+func (s *GoalieSafeClearState) Initialize() {
+	s.KickAct = nil
 	s.Ctx.FreezeTarget()
 }
 
-func (s *GoalieSafeAlignState) GetName() state_machine.StateName {
+func (s *GoalieSafeClearState) GetName() state_machine.StateName {
 	return s.Name
 }
 
-func (s *GoalieSafeAlignState) Update() state_machine.EventName {
+func (s *GoalieSafeClearState) Update() state_machine.EventName {
 	if !goalieHasBallControl(s.Gi, s.Team, s.RobotId, goalieRescueControlRadius) {
 		s.Ctx.ResetTarget()
 		return EventBallLost
 	}
 
 	if !s.Ctx.HasSafeTarget() {
+		s.KickAct = nil
 		s.ActivityHandler.AddActivity(activity.NewGoalieCollectDeadBall(s.Team, s.RobotId))
 		return state_machine.NoEvent
 	}
 
-	act := activity.NewDirectAlign(s.Team, s.RobotId, s.Ctx.GetTargetPosition(), s.Ctx.GetFromPosition())
-	act.SetLatch(s.latch)
-	act.AllowGoalArea(true)
-	act.AllowOutsideField(true)
-	act.AllowBehindGoalLine(true)
-	s.ActivityHandler.AddActivity(act)
-	if act.Achieved(s.Gi) {
-		return EventAligned
-	}
-	return state_machine.NoEvent
-}
-
-func (s *GoalieSafeKickState) Initialize() {
-	if !s.Ctx.HasSafeTarget() {
-		s.KickAct = nil
-		return
-	}
-	s.KickAct = activity.NewKickBall(s.Team, s.RobotId, s.Ctx.GetTargetPosition(), s.Ctx.GetFromPosition())
-	s.KickAct.AllowGoalArea(true)
-	s.KickAct.AllowOutsideField(true)
-	s.KickAct.AllowBehindGoalLine(true)
-	s.KickAct.SetKickSpeed(goalieChipKickSpeed)
-	s.KickAct.SetKickAngle(goalieSimChipAngleInDegrees)
-	s.ActivityHandler.AddActivity(s.KickAct)
-}
-
-func (s *GoalieSafeKickState) GetName() state_machine.StateName {
-	return s.Name
-}
-
-func (s *GoalieSafeKickState) Update() state_machine.EventName {
 	if s.KickAct == nil {
-		s.Ctx.ResetTarget()
-		return EventBallLost
+		s.KickAct = activity.NewKickBall(s.Team, s.RobotId, s.Ctx.GetTargetPosition())
+		s.KickAct.SetDirect(true)
+		s.KickAct.AllowGoalArea(true)
+		s.KickAct.AllowOutsideField(true)
+		s.KickAct.AllowBehindGoalLine(true)
+		s.KickAct.SetKickSpeed(goalieChipKickSpeed)
+		s.KickAct.SetKickAngle(goalieSimChipAngleInDegrees)
 	}
+
 	// Republish every frame, as KickState does.
 	s.ActivityHandler.AddActivity(s.KickAct)
 	if s.KickAct.Achieved(s.Gi) {
 		s.Ctx.ResetTarget()
 		return EventKicked
-	}
-	if s.KickAct.NeedsRealign(s.Gi) {
-		return EventMisaligned
 	}
 	return state_machine.NoEvent
 }
@@ -230,11 +193,6 @@ func (gc *GoalieSafeClearIntent) GetTargetPosition() info.Position {
 		return gc.target
 	}
 	return gc.fallback
-}
-
-func (gc *GoalieSafeClearIntent) GetFromPosition() info.Position {
-	pos, _ := gc.gi.State.GetBall().GetEstimatedPosition()
-	return pos
 }
 
 func goalieDeadBallBaseCandidate(gi *info.GameInfo, team info.Team, ballPos info.Position) bool {

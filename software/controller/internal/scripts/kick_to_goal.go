@@ -20,7 +20,7 @@ func KickToGoal(s *scripting.Script) {
 		return
 	}
 
-	s.Do(activity.NewKickAtPosition(s.Team(), robot, s.EnemyGoal()))
+	s.Do(activity.NewKickBall(s.Team(), robot, s.EnemyGoal()))
 	scored := s.WaitUntil(func(*info.GameInfo) bool { return s.BallInEnemyGoal() }, 8*time.Second)
 
 	if scored {

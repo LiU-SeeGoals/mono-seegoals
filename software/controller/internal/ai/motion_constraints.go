@@ -355,9 +355,9 @@ func clampMoveActionToField(act action.Action, gi *info.GameInfo) action.Action 
 	}
 
 	// Kicks are a distinct firmware action which continues position control
-	// while charging. If safety changed its drive-through destination, or the
-	// robot is already inside a forbidden goal area, use a normal MoveTo command
-	// so it brakes/retreats without arming the kicker.
+	// while armed for IR-break firing. If safety changed its drive-through
+	// destination, or the robot is already inside a forbidden goal area, use a
+	// normal MoveTo command so it brakes/retreats without arming the kicker.
 	if move.KickSpeed != 0 && (move.Dest.X != originalDestX || goalAreaAdjusted ||
 		(!move.AllowGoalArea && positionInGoalArea(move.Pos, goalAreas, defenseAreaMargin))) {
 		move.KickSpeed = 0

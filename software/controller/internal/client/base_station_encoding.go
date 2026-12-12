@@ -82,8 +82,8 @@ func BaseStationCommandFor(a action.Action) (BaseStationCommand, bool) {
 			cmd.MaxSpeed = int32(math.Min(a.MaxLinearSpeed*1000, math.MaxInt16))
 		}
 		if a.KickSpeed != 0 {
-			// The firmware's kick action keeps position control while it
-			// charges and always runs the dribbler, so Aux stays zero.
+			// The firmware's kick action keeps position control while arming
+			// kick-on-IR-break and preserves dribbler state, so Aux stays zero.
 			cmd.Kind = robot_action.ActionType_KICK_ACTION
 			cmd.KickSpeed = kickSpeedCmPerSec(a.KickSpeed)
 		} else if a.Dribble {

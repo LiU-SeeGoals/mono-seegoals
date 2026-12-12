@@ -49,7 +49,7 @@ func (m *MoveToBall) GetAction(gi *info.GameInfo) action.Action {
 	dribblerPos := robot.DribblerPos()
 	forward, lateral, ok := robot.BallLocalOffset(ballPos)
 	ballCentered := ok && math.Abs(lateral) < info.KickCenterTolerance
-	ballHeldInMouth := ok && kickBallHeldInMouth(dribblerPos.Dist2d(ballPos), forward, lateral, headingErr)
+	ballHeldInMouth := ok && moveToBallHeldInMouth(dribblerPos.Dist2d(ballPos), forward, lateral, headingErr)
 
 	// Target the standoff point in front of the ball on our side, never the
 	// ball itself; the margin only closes once the kicker points at the ball.
@@ -110,6 +110,18 @@ func (m *MoveToBall) Achieved(gi *info.GameInfo) bool {
 
 func (m *MoveToBall) GetID() info.ID {
 	return m.id
+}
+
+func moveToBallHeldInMouth(dribblerDist, forward, lateral, headingErr float64) bool {
+	const (
+		mouthContactDist       = 130.0
+		mouthLateralTolerance  = info.DribblerHalfWidth + 1.5*info.BallRadius
+		mouthHeadingTolerance  = 0.4
+	)
+	return forward > info.Center2DribblerDist &&
+		dribblerDist <= mouthContactDist &&
+		math.Abs(lateral) < mouthLateralTolerance &&
+		headingErr < mouthHeadingTolerance
 }
 
 // ContinueFrom keeps the previous frame's inner move.
