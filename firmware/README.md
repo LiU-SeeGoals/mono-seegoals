@@ -35,7 +35,7 @@ make <target>
 ### Required packages
 
 ```
-sudo apt install stlink-tools gcc-arm-none-eabi protobuf-compiler python3-grpcio python3-protobuf 
+sudo apt install stlink-tools gcc-arm-none-eabi
 ```
 
 ## Debugging

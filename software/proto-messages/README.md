@@ -29,32 +29,6 @@ and a protobufjs JSON bundle for the GameViewer server (tracked vision, raw
 wrapper and referee packets) to `GameViewer/server/proto/ssl.json`. Needs `protoc`, `node` and `npm`;
 the generator versions are pinned in the script. The output is committed.
 
-### For C
-To build the C code, run the following script from the root of this directory:
-
-First we need to build proto-c locally
-Download from their release page: https://github.com/protobuf-c/protobuf-c
-
-Install
-
-```
-sudo apt install libprotobuf-dev libprotoc-dev protobuf-compiler
-```
-
-then build proto c with
-
-```
-./configure && make && sudo make install
-```
-
-Now you can build proto c files
-
-```bash
-./build_c.sh
-```
-
-The C code uses the [nanopb](https://github.com/nanopb/nanopb) implementation since it's running on embedded systems.
-
 ### For Python
 To build the Python code, run the following script from the root of this directory:
 

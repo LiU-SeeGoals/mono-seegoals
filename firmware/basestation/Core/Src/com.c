@@ -3,10 +3,7 @@
 #include <log.h>
 #include <nrf24l01.h>
 #include <nrf_helper_defines.h>
-#include <parsed_vision.pb-c.h>
 #include "robot_command.h"
-#include <protobuf-c.h>
-#include <robot_action.pb-c.h>
 
 /* Private defines */
 #define PIPE_CONTROLLER 0

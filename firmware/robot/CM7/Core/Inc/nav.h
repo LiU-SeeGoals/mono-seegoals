@@ -6,7 +6,6 @@
  */
 #include "main.h"
 #include "robot_command.h"
-#include <robot_action.pb-c.h>
 
 // Which positions robot should go to, sent by AI dudes
 
