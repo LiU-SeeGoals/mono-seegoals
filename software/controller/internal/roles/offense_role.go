@@ -321,7 +321,6 @@ func (kr *AttemptGoalIntent) GetFromPosition() info.Position {
 
 func (kr *OffenseRole) Init() {
 	awaitName := state_machine.StateName(fmt.Sprintf("Support ID %d", kr.id))
-	kickPrepareName := state_machine.StateName(fmt.Sprintf("KickPrepare ID %d", kr.id))
 	kickName := state_machine.StateName(fmt.Sprintf("Kick ID %d", kr.id))
 	receiveName := state_machine.StateName(fmt.Sprintf("ReceivePass ID %d", kr.id))
 	interceptName := state_machine.StateName(fmt.Sprintf("InterceptBall ID %d", kr.id))
@@ -332,7 +331,6 @@ func (kr *OffenseRole) Init() {
 	kr.support = supportContext
 
 	awaitBall := &SupportState{ctx: supportContext, gi: kr.gi, team: kr.team, robotId: kr.id, name: awaitName, activityHandler: kr.activityHandler}
-	prepareKick := &AlignState{Ctx: offenseContext, Gi: kr.gi, Team: kr.team, RobotId: kr.id, Name: kickPrepareName, ActivityHandler: kr.activityHandler}
 	kick := &KickState{Ctx: offenseContext, Name: kickName, Gi: kr.gi, Team: kr.team, RobotId: kr.id, ActivityHandler: kr.activityHandler}
 	intercept := &InterceptBallState{
 		gi:              kr.gi,
@@ -353,20 +351,16 @@ func (kr *OffenseRole) Init() {
 
 	sm := state_machine.NewStateMachine(awaitBall)
 
-	sm.AddTransition(awaitName, EventBallOwner, prepareKick)
+	sm.AddTransition(awaitName, EventBallOwner, kick)
 	sm.AddTransition(awaitName, EventBallApproaching, intercept)
 	sm.AddTransition(awaitName, EventPassTargeted, receivePass)
 
-	sm.AddTransition(interceptName, EventBallOwner, prepareKick)
+	sm.AddTransition(interceptName, EventBallOwner, kick)
 	sm.AddTransition(interceptName, EventBallLost, awaitBall)
 
-	sm.AddTransition(kickPrepareName, EventAligned, kick)
-	sm.AddTransition(kickPrepareName, EventBallLost, awaitBall)
-	sm.AddTransition(kickName, EventKicked, prepareKick)
-	sm.AddTransition(kickName, EventMisaligned, prepareKick)
 	sm.AddTransition(kickName, EventBallLost, awaitBall)
-	sm.AddTransition(receiveName, EventBallOwner, prepareKick)
-	sm.AddTransition(receiveName, EventBallReceived, prepareKick)
+	sm.AddTransition(receiveName, EventBallOwner, kick)
+	sm.AddTransition(receiveName, EventBallReceived, kick)
 	sm.AddTransition(receiveName, EventBallApproaching, intercept)
 	sm.AddTransition(receiveName, EventBallLost, awaitBall)
 

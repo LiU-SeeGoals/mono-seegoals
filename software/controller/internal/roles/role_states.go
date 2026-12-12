@@ -14,8 +14,6 @@ import (
 
 const interceptNoGoWaitClearance = pathplanner.MotionRadius
 
-const alignTransitionConfirmTime = 0 * time.Millisecond
-
 const (
 	directAlignEnemyRadius   = 1000.0
 	directAlignReleaseRadius = 1200.0
@@ -31,30 +29,6 @@ type FreezableTargetContext interface {
 	ResetTarget()
 }
 
-type AlignState struct {
-	Gi              *info.GameInfo
-	RobotId         info.ID
-	Team            info.Team
-	Name            state_machine.StateName
-	ActivityHandler *ai.ActivityHandler
-	Ctx             TargetContext
-	alignedSince    time.Time
-	// Keep obstacle-aware staging for restarts even when a defender is nearby.
-	PlanApproach bool
-	latch        *activity.AlignLatch
-}
-
-func (s *AlignState) Initialize() {
-	s.alignedSince = time.Time{}
-	s.latch = &activity.AlignLatch{}
-	if ctx, ok := s.Ctx.(FreezableTargetContext); ok {
-		ctx.FreezeTarget()
-	}
-}
-
-func (s *AlignState) GetName() state_machine.StateName {
-	return s.Name
-}
 func enemyCloseToBall(gi *info.GameInfo, team info.Team, ballPos info.Position, radius float64) bool {
 	enemies := gi.State.GetOtherTeam(team)
 
@@ -71,48 +45,6 @@ func enemyCloseToBall(gi *info.GameInfo, team info.Team, ballPos info.Position, 
 	}
 
 	return false
-}
-func (s *AlignState) Update() state_machine.EventName {
-
-	targetPos := s.Ctx.GetTargetPosition()
-	fromPos := s.Ctx.GetFromPosition()
-	if s.latch == nil {
-		s.latch = &activity.AlignLatch{}
-	}
-
-	var act *activity.AlignBall
-
-	direct := !s.PlanApproach && s.latch.DirectApproach(
-		enemyCloseToBall(s.Gi, s.Team, fromPos, directAlignEnemyRadius),
-		enemyCloseToBall(s.Gi, s.Team, fromPos, directAlignReleaseRadius),
-		s.Gi.Now(),
-	)
-	if direct {
-		act = activity.NewDirectAlign(s.Team, s.RobotId, targetPos, fromPos)
-	} else {
-		act = activity.NewAlign(s.Team, s.RobotId, targetPos, fromPos)
-	}
-	act.SetLatch(s.latch)
-	//activity := act.NewAlign(s.Team, s.RobotId, s.Ctx.GetTargetPosition(), s.Ctx.GetFromPosition())
-	s.ActivityHandler.AddActivity(act)
-	if updateAlignConfirmation(&s.alignedSince, act.Achieved(s.Gi), s.Gi.Now()) {
-		return EventAligned
-	}
-	return state_machine.NoEvent
-}
-
-func updateAlignConfirmation(alignedSince *time.Time, aligned bool, now time.Time) bool {
-	// Require consecutive aligned frames so a fast orbit correction cannot
-	// complete merely by crossing the lateral threshold once.
-	if !aligned {
-		*alignedSince = time.Time{}
-		return false
-	}
-	if alignedSince.IsZero() {
-		*alignedSince = now
-		return false
-	}
-	return now.Sub(*alignedSince) >= alignTransitionConfirmTime
 }
 
 type SupportState struct {
@@ -227,8 +159,7 @@ func (s *InterceptBallState) Update() state_machine.EventName {
 	}
 
 	targetPos := s.ctx.GetTargetPosition()
-	fromPos := s.ctx.GetFromPosition()
-	act := activity.NewAlign(s.team, s.robotId, targetPos, fromPos)
+	act := activity.NewAlign(s.team, s.robotId, targetPos)
 	s.activityHandler.AddActivity(act)
 
 	if act.Achieved(s.gi) {
@@ -312,11 +243,18 @@ type KickState struct {
 	Gi              *info.GameInfo
 	ActivityHandler *ai.ActivityHandler
 	Ctx             TargetContext
+	// Keep obstacle-aware staging for restarts even when a defender is nearby.
+	PlanApproach bool
+	latch        *activity.AlignLatch
 }
 
 func (s *KickState) Initialize() {
-
-	s.KickAct = activity.NewKickBall(s.Team, s.RobotId, s.Ctx.GetTargetPosition(), s.Ctx.GetFromPosition())
+	s.latch = &activity.AlignLatch{}
+	if ctx, ok := s.Ctx.(FreezableTargetContext); ok {
+		ctx.FreezeTarget()
+	}
+	s.KickAct = activity.NewKickBall(s.Team, s.RobotId, s.Ctx.GetTargetPosition())
+	s.KickAct.SetLatch(s.latch)
 	s.ActivityHandler.AddActivity(s.KickAct)
 }
 
@@ -325,6 +263,25 @@ func (s *KickState) GetName() state_machine.StateName {
 }
 
 func (s *KickState) Update() state_machine.EventName {
+	if s.latch == nil {
+		s.latch = &activity.AlignLatch{}
+	}
+	if s.KickAct == nil {
+		s.KickAct = activity.NewKickBall(s.Team, s.RobotId, s.Ctx.GetTargetPosition())
+		s.KickAct.SetLatch(s.latch)
+	}
+
+	ballPos, err := s.Gi.State.GetBall().GetEstimatedPosition()
+	if err != nil {
+		ballPos = s.Ctx.GetFromPosition()
+	}
+	direct := !s.PlanApproach && s.latch.DirectApproach(
+		enemyCloseToBall(s.Gi, s.Team, ballPos, directAlignEnemyRadius),
+		enemyCloseToBall(s.Gi, s.Team, ballPos, directAlignReleaseRadius),
+		s.Gi.Now(),
+	)
+	s.KickAct.SetDirect(direct)
+
 	// Republish every frame: a referee command may have replaced this robot's
 	// activity (e.g. HALT -> Stop) while the state machine stayed in KickState.
 	s.ActivityHandler.AddActivity(s.KickAct)
@@ -332,10 +289,10 @@ func (s *KickState) Update() state_machine.EventName {
 		if ctx, ok := s.Ctx.(FreezableTargetContext); ok {
 			ctx.ResetTarget()
 		}
+		// Reset in place so staying in KickState immediately re-evaluates for a
+		// follow-up kick if the robot still owns the ball.
+		s.Initialize()
 		return EventKicked
-	}
-	if s.KickAct.NeedsRealign(s.Gi) {
-		return EventMisaligned
 	}
 	return state_machine.NoEvent
 }

@@ -60,12 +60,14 @@ extern "C" {
 UINT MX_NetXDuo_Init(VOID* memory_ptr);
 
 /* USER CODE BEGIN EFP */
-
+UINT NETX_SendTelemetry(UCHAR* data, ULONG len);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define NX_LINK_CHECK_PERIOD 6 * NX_IP_PERIODIC_RATE
+#define NX_TELEMETRY_PAYLOAD_SIZE 128
+#define NX_TELEMETRY_POOL_SIZE ((NX_TELEMETRY_PAYLOAD_SIZE + sizeof(NX_PACKET)) * 4)
 /* USER CODE END PD */
 
 #define NX_APP_DEFAULT_TIMEOUT (10 * NX_IP_PERIODIC_RATE)

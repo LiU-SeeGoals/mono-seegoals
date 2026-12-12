@@ -20,8 +20,7 @@ type GoalieRole struct {
 	deadBall        deadBallTracker
 	safeClear       *GoalieSafeClearIntent
 	collectName     state_machine.StateName
-	alignName       state_machine.StateName
-	kickName        state_machine.StateName
+	clearName       state_machine.StateName
 }
 
 func NewGoalieRole(robotID info.ID, activityHandler ai.ActivityHandler, team info.Team, clearTarget info.Position) *GoalieRole {
@@ -79,11 +78,9 @@ func (gr *GoalieRole) ShouldClearBall(radius float64, minDefendedX float64) bool
 func (gr *GoalieRole) Init() {
 	defendName := state_machine.StateName(fmt.Sprintf("GoalieDefend ID %d", gr.id))
 	collectName := state_machine.StateName(fmt.Sprintf("GoalieCollectDeadBall ID %d", gr.id))
-	alignName := state_machine.StateName(fmt.Sprintf("GoalieAlignClear ID %d", gr.id))
-	kickName := state_machine.StateName(fmt.Sprintf("GoalieKickClear ID %d", gr.id))
+	clearName := state_machine.StateName(fmt.Sprintf("GoalieClear ID %d", gr.id))
 	gr.collectName = collectName
-	gr.alignName = alignName
-	gr.kickName = kickName
+	gr.clearName = clearName
 
 	clearContext := &GoalieSafeClearIntent{
 		gi:       gr.gi,
@@ -107,17 +104,9 @@ func (gr *GoalieRole) Init() {
 		name:            collectName,
 		activityHandler: gr.activityHandler,
 	}
-	align := &GoalieSafeAlignState{
+	clear := &GoalieSafeClearState{
 		Ctx:             clearContext,
-		Gi:              gr.gi,
-		Team:            gr.team,
-		RobotId:         gr.id,
-		Name:            alignName,
-		ActivityHandler: gr.activityHandler,
-	}
-	kick := &GoalieSafeKickState{
-		Ctx:             clearContext,
-		Name:            kickName,
+		Name:            clearName,
 		Gi:              gr.gi,
 		Team:            gr.team,
 		RobotId:         gr.id,
@@ -126,14 +115,11 @@ func (gr *GoalieRole) Init() {
 
 	sm := state_machine.NewStateMachine(defend)
 	sm.AddTransition(defendName, EventDeadBallTrapped, collect)
-	sm.AddTransition(defendName, EventBallOwner, align)
-	sm.AddTransition(collectName, EventBallOwner, align)
+	sm.AddTransition(defendName, EventBallOwner, clear)
+	sm.AddTransition(collectName, EventBallOwner, clear)
 	sm.AddTransition(collectName, EventBallLost, defend)
-	sm.AddTransition(alignName, EventAligned, kick)
-	sm.AddTransition(alignName, EventBallLost, defend)
-	sm.AddTransition(kickName, EventKicked, defend)
-	sm.AddTransition(kickName, EventMisaligned, align)
-	sm.AddTransition(kickName, EventBallLost, defend)
+	sm.AddTransition(clearName, EventKicked, defend)
+	sm.AddTransition(clearName, EventBallLost, defend)
 
 	gr.sm = sm
 }
@@ -147,7 +133,7 @@ func (gr *GoalieRole) IsDeadBallRescueActive() bool {
 		return false
 	}
 	stateName := gr.sm.CurrentStateName()
-	return stateName == gr.collectName || stateName == gr.alignName || stateName == gr.kickName
+	return stateName == gr.collectName || stateName == gr.clearName
 }
 
 func (gr *GoalieRole) TriggerEvent(event state_machine.EventName) {

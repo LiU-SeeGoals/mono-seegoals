@@ -1,12 +1,10 @@
 package referee
 
 import (
-	"fmt"
 	"github.com/LiU-SeeGoals/controller/internal/ai"
 	"github.com/LiU-SeeGoals/controller/internal/ai/activity"
 	"github.com/LiU-SeeGoals/controller/internal/frameworks/state_machine"
 	"github.com/LiU-SeeGoals/controller/internal/info"
-	"github.com/LiU-SeeGoals/controller/internal/roles"
 	"github.com/LiU-SeeGoals/controller/internal/rules"
 	"time"
 )
@@ -19,7 +17,7 @@ type PrepareKickoff struct {
 
 type Kickoff struct {
 	RefereeInfo
-	kickOff           *state_machine.StateMachine
+	kick              *activity.KickBall
 	kickOffID         info.ID
 	receiverID        info.ID
 	kickTaken         bool
@@ -28,22 +26,12 @@ type Kickoff struct {
 	postKickHeadingOK bool
 }
 
-type KickOffIntent struct {
-	gi   *info.GameInfo
-	team info.Team
-	id   info.ID
-}
-
-func (s *KickOffIntent) GetTargetPosition() info.Position {
-	ballPos := kickoffBallPosition(s.gi)
-	ballPos.X += -ownHalfXSign(s.gi, s.team) * kickoffKickTargetDistanceMM
+func kickoffTargetPosition(gi *info.GameInfo, team info.Team) info.Position {
+	ballPos := kickoffBallPosition(gi)
+	ballPos.X += -ownHalfXSign(gi, team) * kickoffKickTargetDistanceMM
 	ballPos.Z = 0
 	ballPos.Angle = 0
 	return ballPos
-}
-
-func (s *KickOffIntent) GetFromPosition() info.Position {
-	return kickoffBallPosition(s.gi)
 }
 
 func (s *PrepareKickoff) Initialize() {
@@ -94,18 +82,7 @@ func (s *Kickoff) Initialize() {
 	kickOffID, receiverID := selectKickoffRobots(fieldRobots(s.activeRobots, goalieID, hasGoalie))
 	s.kickOffID = kickOffID
 	s.receiverID = receiverID
-
-	kickPrepareName := state_machine.StateName(fmt.Sprintf("KickPrepare ID %d", kickOffID))
-	kickName := state_machine.StateName(fmt.Sprintf("Kick ID %d", kickOffID))
-
-	kickoff := KickOffIntent{gi: s.gi, team: s.team, id: kickOffID}
-
-	prepareKick := &roles.AlignState{Ctx: &kickoff, Gi: s.gi, Team: s.team, RobotId: kickOffID, Name: kickPrepareName, ActivityHandler: s.activityHandler}
-	kick := &roles.KickState{Ctx: &kickoff, Gi: s.gi, Team: s.team, RobotId: kickOffID, Name: kickName, ActivityHandler: s.activityHandler}
-
-	s.kickOff = state_machine.NewStateMachine(prepareKick)
-	s.kickOff.AddTransition(kickPrepareName, roles.EventAligned, kick)
-	s.kickOff.AddTransition(kickName, roles.EventMisaligned, prepareKick)
+	s.kick = activity.NewKickBall(s.team, kickOffID, kickoffTargetPosition(s.gi, s.team))
 
 	// If we dont have possession we take good defense position
 }
@@ -139,7 +116,9 @@ func (s *Kickoff) Update() state_machine.EventName {
 
 	goalieID, hasGoalie := moveGoalieToPosition(s.activeRobots, s.team, s.gi, s.activityHandler)
 	if gameEvent.TeamWithPossession == s.team {
-		s.kickOff.Update()
+		if s.kick != nil {
+			s.activityHandler.AddActivity(s.kick)
+		}
 		moveRobotsToKickoffSupportPositions(
 			s.activeRobots,
 			s.team,
@@ -250,7 +229,7 @@ func moveKickerToKickoffPreparePosition(
 
 func kickoffPreparePosition(gi *info.GameInfo, team info.Team, distance float64) info.Position {
 	ballPos := kickoffBallPosition(gi)
-	targetPos := (&KickOffIntent{gi: gi, team: team}).GetTargetPosition()
+	targetPos := kickoffTargetPosition(gi, team)
 	pos := ballPos
 	pos.X += ownHalfXSign(gi, team) * distance
 	pos.Z = 0

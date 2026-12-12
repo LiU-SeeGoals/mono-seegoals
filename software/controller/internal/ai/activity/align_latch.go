@@ -22,7 +22,7 @@ const (
 	alignLineEnterTolerance = 20.0
 	alignLineExitTolerance  = 35.0
 	alignLineEnterHeading   = 2 * roughAngleTolerance
-	alignLineExitHeading    = 4 * roughAngleTolerance
+	alignLineExitHeading    = 3 * roughAngleTolerance
 	alignLineMaxSideSpeed   = 0.1
 )
 
@@ -97,12 +97,13 @@ func (l *AlignLatch) releaseBall() {
 func (l *AlignLatch) onKickLine(along, sideErr, sideSpeed, headingErr float64, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	behind := along < -info.Center2DribblerDist
+	enterBehind := along < -info.Center2DribblerDist
+	exitBehind := along < -info.Center2DribblerDist/2
 	return l.onLine.update(
-		behind && sideErr < alignLineEnterTolerance &&
+		enterBehind && sideErr < alignLineEnterTolerance &&
 			headingErr < alignLineEnterHeading &&
 			math.Abs(sideSpeed) < alignLineMaxSideSpeed,
-		!behind || sideErr > alignLineExitTolerance || headingErr > alignLineExitHeading,
+		!exitBehind || sideErr > alignLineExitTolerance || headingErr > alignLineExitHeading,
 		now, 0,
 	)
 }

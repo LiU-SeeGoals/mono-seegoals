@@ -274,10 +274,12 @@ void NAV_DisableMovement() { robot_cmd.movement_enabled = 0; }
 
 void NAV_EnableMovement() { robot_cmd.movement_enabled = 1; }
 
+bool NAV_IsMovementEnabled() { return robot_cmd.movement_enabled == 1; }
+
+bool NAV_IsDribblerRunning() { return dribblerRunning; }
+
 void NAV_HandleCommand(RobotCommand* cmd)
 {
-    KickerSpeed kickerSpeed = KICKER_SPEED_DEFAULT;
-
     switch (cmd->action_type) {
     case ACTION_TYPE_STOP:
         NAV_DisableMovement();
@@ -303,8 +305,9 @@ void NAV_HandleCommand(RobotCommand* cmd)
     } break;
     case ACTION_TYPE_ROTATE:
         break;
-    case ACTION_TYPE_KICK:
+    case ACTION_TYPE_KICK: ;
 
+        /*
         // First bit is set -> hard/soft kick
         // if second bit -> chip/straight kick mode
         if(check_bit(cmd->kick_speed, 0u))
@@ -325,8 +328,27 @@ void NAV_HandleCommand(RobotCommand* cmd)
         {
             KICKER_SetKickerMode(KICKER_STRAIGHT);
         }
+        */
+        float speed_mps = (float)(cmd->kick_speed & 0x03FF) / 100.0f;
+        KickerMode kickmode;
 
-        KICKER_ChargeStart(kickerSpeed);
+        if (check_bit(cmd->kick_speed, 10U))
+        {
+            kickmode = KICKER_MODE_CHIPPER;
+        }
+        else
+        {
+            kickmode = KICKER_MODE_STRAIGHT;
+        }
+
+        if (check_bit(cmd->kick_speed, 11U))
+        {
+            KICKER_QueueKick(kickmode, speed_mps);
+        }
+        else {
+            KICKER_CancelQueuedKick();
+        }
+
         NAV_SetMovement(cmd, NAV_POSITION_MOVEMENT);
         break;
     default:

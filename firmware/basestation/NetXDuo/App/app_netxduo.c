@@ -59,7 +59,10 @@ TX_THREAD NxUDPThread;
 TX_THREAD NxLinkThread;
 NX_UDP_SOCKET visionSocket;
 NX_UDP_SOCKET controllerSocket;
+NX_UDP_SOCKET telemetrySocket;
+NX_PACKET_POOL TelemetryPool;
 ULONG CONTROLLER_PORT = 9999;
+ULONG TELEMETRY_PORT = 10000;
 ULONG QUEUE_MAX_SIZE = 512;
 /* USER CODE END PV */
 
@@ -223,6 +226,14 @@ UINT MX_NetXDuo_Init(VOID* memory_ptr)
     if (ret != TX_SUCCESS) {
         return NX_NOT_ENABLED;
     }
+
+    if (tx_byte_allocate(byte_pool, (VOID**)&pointer, NX_TELEMETRY_POOL_SIZE, TX_NO_WAIT) != TX_SUCCESS) {
+        return TX_POOL_ERROR;
+    }
+    ret = nx_packet_pool_create(&TelemetryPool, "Telemetry Pool", NX_TELEMETRY_PAYLOAD_SIZE, pointer, NX_TELEMETRY_POOL_SIZE);
+    if (ret != NX_SUCCESS) {
+        return NX_POOL_ERROR;
+    }
     /* USER CODE END MX_NetXDuo_Init */
 
     return ret;
@@ -363,6 +374,16 @@ static VOID nx_udp_thread_entry(ULONG thread_input)
         Error_Handler();
     }
 
+    ret = nx_udp_socket_create(&NetXDuoEthIpInstance, &telemetrySocket, "UDP Telemetry Socket", NX_IP_NORMAL, NX_FRAGMENT_OKAY, NX_IP_TIME_TO_LIVE, 1);
+    if (ret != NX_SUCCESS) {
+        Error_Handler();
+    }
+
+    ret = nx_udp_socket_bind(&telemetrySocket, NX_ANY_PORT, TX_WAIT_FOREVER);
+    if (ret != NX_SUCCESS) {
+        Error_Handler();
+    }
+
     ret = nx_udp_socket_bind(&controllerSocket, 9999, TX_WAIT_FOREVER);
     if (ret != NX_SUCCESS) {
         Error_Handler();
@@ -373,6 +394,7 @@ static VOID nx_udp_thread_entry(ULONG thread_input)
         Error_Handler();
     }
     LOG_INFO("Waiting for multicast on %s:%d\r\n", "239.0.0.2", CONTROLLER_PORT);
+    LOG_INFO("Sending robot telemetry to %s:%d\r\n", "239.0.0.2", TELEMETRY_PORT);
 
     tx_thread_relinquish();
 }
@@ -398,6 +420,25 @@ static VOID udp_socket_receive_controller(NX_UDP_SOCKET* socket_ptr)
         COM_ParsePacket(data_packet, ROBOT_COMMAND);
         nx_packet_release(data_packet);
     }
+}
+
+UINT NETX_SendTelemetry(UCHAR* data, ULONG len)
+{
+    NX_PACKET* packet;
+    UINT ret = nx_packet_allocate(&TelemetryPool, &packet, NX_UDP_PACKET, TX_NO_WAIT);
+    if (ret != NX_SUCCESS) {
+        return ret;
+    }
+
+    ret = nx_packet_data_append(packet, data, len, &TelemetryPool, TX_NO_WAIT);
+    if (ret == NX_SUCCESS) {
+        ret = nx_udp_socket_send(&telemetrySocket, packet, IP_ADDRESS(239, 0, 0, 2), TELEMETRY_PORT);
+    }
+    if (ret != NX_SUCCESS) {
+        nx_packet_release(packet);
+    }
+
+    return ret;
 }
 
 /* USER CODE END 1 */

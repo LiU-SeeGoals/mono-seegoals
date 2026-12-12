@@ -234,7 +234,7 @@ func (s *RefereeHandler) HandleReferee() bool {
 		s.kickoffTouchRestriction.arm(s.ctx.team, s.kickOff.kickOffID)
 	}
 	if stateBeforeUpdate == StateFreeKick && stateAfterUpdate == StateRunning &&
-		s.freeKick.freeKick != nil && s.freeKick.kickTaken &&
+		s.freeKick.kick != nil && s.freeKick.kickTaken &&
 		gameEvent.TeamWithPossession == s.ctx.team {
 		s.kickoffTouchRestriction.arm(s.ctx.team, s.freeKick.kickerID)
 	}
@@ -261,13 +261,13 @@ func (s *RefereeHandler) RestartKicker() (info.ID, bool) {
 	case StatePrepareKickoff:
 		return s.prepareKickoff.kickOffID, true
 	case StateKickoff:
-		return s.kickOff.kickOffID, s.kickOff.kickOff != nil
+		return s.kickOff.kickOffID, s.kickOff.kick != nil
 	case StateFreeKick:
-		return s.freeKick.kickerID, s.freeKick.freeKick != nil
+		return s.freeKick.kickerID, s.freeKick.kick != nil
 	case StatePreparePenalty:
 		return s.preparePenalty.kickerID, s.preparePenalty.hasKicker
 	case StatePenalty:
-		return s.penalty.kickerID, s.penalty.penaltyKick != nil
+		return s.penalty.kickerID, s.penalty.kick != nil
 	}
 	return 0, false
 }
