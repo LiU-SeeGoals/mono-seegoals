@@ -13,7 +13,7 @@ const react = 150.0
 
 // Byt dessa för att testa olika
 const IdToTry = 6
-const InSim = true
+const InSim = false
 func TryStates(s *scripting.Script) {
 	if InSim == true{
 		ball := info.Position{X:-2000, Y:-2000}
@@ -200,4 +200,3 @@ func TestWhenSurronded2(s *scripting.Script,id int){
 		s.Wait(pause)}
 	return
 	}
-// jag ska göra så att vi kan testa hur scriptet fungerar med olika states alltså se problem med vår  state logik

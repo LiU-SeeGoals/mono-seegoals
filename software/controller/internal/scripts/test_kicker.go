@@ -20,7 +20,7 @@ func TestKick(s *scripting.Script){
 	kicker_test(s,robo,1,to_shoot)
 	s.Wait(5*time.Second)
 	getReady(s,robo)
-	kicker_test(s,robo,3,to_shoot)
+	kicker_test(s,robo,2,to_shoot)
 	s.Wait(5*time.Second)
 	getReady(s,robo)
 	kicker_test(s,robo,5,to_shoot)
