@@ -92,7 +92,6 @@ void MOTOR_SetSpeed(MotorPWM* motor, float speed, float* I_prev)
     //     MOTOR_SendPWM(motor, 0);
     // }
 
-    // Direction is already set above, the PI loop works on the magnitude
     if (speed < 0) {
         speed = -speed;
     }
