@@ -136,6 +136,34 @@ any wait for a raw frame. These age values require synchronized host clocks.
 The camera's own exposure, network, and decoder delay before OpenCV returns a
 frame is not included in `processor` and needs a physical motion or flash test.
 
+### Robot telemetry
+
+Each robot answers every radio command with an 18-byte status in the nRF24 ACK.
+The basestation forwards it as UDP multicast to
+`AI_ACTIONS_BASESTATION_MULTICAST_ADDR:AI_ROBOT_TELEMETRY_MULTICAST_PORT`
+(default `239.0.0.2:10000`). `BaseStationClient.Telemetry(robotID)` returns the
+latest status for a robot. `IRKickOn` is true while a kick is queued to fire
+when the ball breaks the IR beam, and `KickerReady()` is true while the
+capacitors are charged (kicker charged or armed). Start the controller with
+`SEEGOALS_ROBOT_TELEMETRY=1` to print one line per robot per second.
+
+| Bytes | Field |
+|-------|-------|
+| 0 | Packet type (2) |
+| 1 | Robot ID |
+| 2 | Kicker state: 0 uninitialized, 1 idle, 2 charging, 3 charged, 4 armed, 5 kicking, 6 fault |
+| 3 | Kick counter, increases each time a kick fires |
+| 4 | Flags: bit 0 movement enabled, bit 1 IMU calibrated, bit 2 dribbler on, bit 3 IR kick on |
+| 5-8 | Position x, y from the robot's state estimator (mm) |
+| 9-10 | Angle (mrad) |
+| 11-14 | Velocity x, y in the robot frame (mm/s) |
+| 15-16 | Angular velocity from the gyro (mrad/s) |
+| 17 | Last action type the robot received |
+
+All multi-byte fields are little-endian signed 16-bit. Telemetry only flows
+while the controller is sending commands, and each status is from the robot's
+previous command.
+
 <!-- ## Docker environment
 The docker environment should be used for local development. It uses sim to simulate the game.
 

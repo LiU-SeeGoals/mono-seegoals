@@ -30,6 +30,7 @@ type BaseStationClient struct {
 	queue         []queuedCommand
 	wake          chan struct{}
 	hasBeenInited bool
+	telemetry     *RobotTelemetryClient
 }
 
 // NewBaseStationClientWithConnections constructs a client bound to explicit
@@ -126,6 +127,26 @@ func (b *BaseStationClient) Init() {
 	b.hasBeenInited = true
 	b.queueMutex.Unlock()
 	go b.sendCommands()
+	b.startTelemetry()
+}
+
+func (b *BaseStationClient) startTelemetry() {
+	telemetry, err := NewRobotTelemetryClient(config.GetRobotTelemetryAddress())
+	if err == nil {
+		err = telemetry.Connect()
+	}
+	if err != nil {
+		fmt.Printf("Unable to listen for robot telemetry: %v\n", err)
+		return
+	}
+	b.telemetry = telemetry
+}
+
+func (b *BaseStationClient) Telemetry(robotID int) (RobotTelemetry, bool) {
+	if b.telemetry == nil {
+		return RobotTelemetry{}, false
+	}
+	return b.telemetry.Get(robotID)
 }
 
 func (b *BaseStationClient) sendCommands() {

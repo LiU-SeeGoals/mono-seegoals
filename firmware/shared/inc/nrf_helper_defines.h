@@ -11,6 +11,9 @@
  * See page 54 in datasheet for NRF.
  */
 //!@{
+#define CONFIG_MASK_MAX_RT 4
+#define CONFIG_MASK_TX_DS 5
+#define CONFIG_MASK_RX_DR 6
 #define STATUS_MAX_RT 4
 #define STATUS_TX_DS 5
 #define STATUS_RX_DR 6
@@ -30,4 +33,6 @@
 #define STATUS_MASK_TX_DS 0x20
 #define STATUS_MASK_MAX_RT 0x10
 #define STATUS_MASK_RX_P_NO 0x0E /**< Data pipe number for payload available for readin from RX_FIFO. */
+#define FIFO_STATUS_MASK_RX_EMPTY 0x01
+#define FIFO_STATUS_MASK_TX_FULL 0x20
 //!@}

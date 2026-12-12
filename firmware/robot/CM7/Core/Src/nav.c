@@ -274,6 +274,10 @@ void NAV_DisableMovement() { robot_cmd.movement_enabled = 0; }
 
 void NAV_EnableMovement() { robot_cmd.movement_enabled = 1; }
 
+bool NAV_IsMovementEnabled() { return robot_cmd.movement_enabled == 1; }
+
+bool NAV_IsDribblerRunning() { return dribblerRunning; }
+
 void NAV_HandleCommand(RobotCommand* cmd)
 {
     switch (cmd->action_type) {

@@ -47,6 +47,7 @@ void KICKER_SetSpeedTarget(float speed_mps);
 void KICKER_SetKickOnIRBreak(bool value);
 bool KICKER_GetKickOnIRBreak(void);
 KickerState KICKER_GetState(void);
+uint8_t KICKER_GetKickCount(void);
 bool KICKER_IsKickQueued(void);
 KICKER_Settings *KICKER_GetSettings(void);
 bool IR_SensorOcluded(void);

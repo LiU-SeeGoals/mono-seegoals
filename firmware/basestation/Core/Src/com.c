@@ -6,6 +6,7 @@
 #include <parsed_vision.pb-c.h>
 #include "robot_command.h"
 #include <protobuf-c.h>
+#include <robot_telemetry.h>
 #include <robot_action.pb-c.h>
 
 /* Private defines */
@@ -13,6 +14,8 @@
 #define PIPE_VISION 1
 #define CONNECT_MAGIC 0x4d, 0xf8, 0x42, 0x79
 #define MAX_NO_RESPONSES 200
+#define NRF_TX_TIMEOUT_MS 3
+#define NRF_STATUS_FLAGS (STATUS_MASK_RX_DR | STATUS_MASK_TX_DS | STATUS_MASK_MAX_RT)
 
 /* Private structs */
 typedef enum RobotComStatus
@@ -28,6 +31,8 @@ typedef enum RobotComStatus
 /* Private variables */
 TX_SEMAPHORE semaphore;
 static LOG_Module internal_log_mod;
+
+static void receive_telemetry(void);
 
 /*
  * Public functions implementations
@@ -57,14 +62,17 @@ void COM_RF_Init(SPI_HandleTypeDef* hspi)
     NRF_WriteRegisterByte(NRF_REG_RF_CH, 107);
 
     // No retransmissions
-    NRF_WriteRegisterByte(NRF_REG_SETUP_RETR, 0x00);
+    NRF_WriteRegisterByte(NRF_REG_SETUP_RETR, 0x10);
 
-    // No auto-acknowledgement
-    NRF_WriteRegisterByte(NRF_REG_EN_AA, 0x00);
+    NRF_WriteRegisterByte(NRF_REG_EN_AA, 0x01);
 
     // Dynamic data length
     NRF_WriteRegisterByte(NRF_REG_DYNPD, 0x01);
-    NRF_WriteRegisterByte(NRF_REG_FEATURE, 0x04);
+    NRF_WriteRegisterByte(NRF_REG_FEATURE, 0x06);
+
+    NRF_SetRegisterBit(NRF_REG_CONFIG, CONFIG_MASK_RX_DR);
+    NRF_SetRegisterBit(NRF_REG_CONFIG, CONFIG_MASK_TX_DS);
+    NRF_SetRegisterBit(NRF_REG_CONFIG, CONFIG_MASK_MAX_RT);
 
     //
     // NRF_WriteRegisterByte(NRF_REG_RF_SETUP, 0x00);
@@ -130,11 +138,45 @@ void COM_RF_Transmit(uint8_t robot, uint8_t* data, uint8_t len)
 
     uint8_t addr[5] = ROBOT_ACTION_ADDR(robot);
     NRF_WriteRegister(NRF_REG_TX_ADDR, addr, 5);
+    NRF_WriteRegister(NRF_REG_RX_ADDR_P0, addr, 5);
     NRF_EnterMode(NRF_MODE_STANDBY1);
-    NRF_Transmit(data, len);
+    NRF_WriteRegisterByte(NRF_REG_STATUS, NRF_STATUS_FLAGS);
+    NRF_WritePayload(data, len);
+    NRF_EnterMode(NRF_MODE_TX);
+
+    uint8_t status = 0;
+    const uint32_t start = HAL_GetTick();
+    while (!(status & (STATUS_MASK_TX_DS | STATUS_MASK_MAX_RT)) && HAL_GetTick() - start < NRF_TX_TIMEOUT_MS) {
+        status = NRF_ReadStatus();
+    }
+
+    NRF_EnterMode(NRF_MODE_STANDBY1);
+
+    if (!(NRF_ReadRegisterByte(NRF_REG_FIFO_STATUS) & FIFO_STATUS_MASK_RX_EMPTY)) {
+        receive_telemetry();
+    }
+
+    NRF_WriteRegisterByte(NRF_REG_STATUS, NRF_STATUS_FLAGS);
     NRF_SendCommand(NRF_CMD_FLUSH_TX);
 
     tx_semaphore_put(&semaphore);
+}
+
+static void receive_telemetry(void)
+{
+    uint8_t len = 0;
+    NRF_SendReadCommand(NRF_CMD_R_RX_PL_WID, &len, 1);
+
+    if (len > 0 && len <= 32) {
+        uint8_t payload[32];
+        NRF_ReadPayload(payload, len);
+
+        if (payload[0] == ROBOT_TELEMETRY_TYPE) {
+            NETX_SendTelemetry(payload, len);
+        }
+    }
+
+    NRF_SendCommand(NRF_CMD_FLUSH_RX);
 }
 
 void COM_RF_PrintInfo()

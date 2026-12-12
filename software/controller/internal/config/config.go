@@ -63,8 +63,9 @@ type ConfigGameViewer struct {
 }
 
 type ConfigBasestation struct {
-	Address string `env:"AI_ACTIONS_BASESTATION_MULTICAST_ADDR" envDefault:"239.0.0.2"`
-	Port    string `env:"AI_ACTIONS_BASESTATION_MULTICAST_PORT" envDefault:"9999"`
+	Address       string `env:"AI_ACTIONS_BASESTATION_MULTICAST_ADDR" envDefault:"239.0.0.2"`
+	Port          string `env:"AI_ACTIONS_BASESTATION_MULTICAST_PORT" envDefault:"9999"`
+	TelemetryPort string `env:"AI_ROBOT_TELEMETRY_MULTICAST_PORT" envDefault:"10000"`
 }
 
 type ConfigAI struct {
@@ -249,6 +250,11 @@ func GetGameViewerPort() string {
 
 func GetLogDir() string {
 	return GetInstance().Log.Dir
+}
+
+func GetRobotTelemetryAddress() string {
+	cfg := GetInstance()
+	return fmt.Sprintf("%s:%s", cfg.BS.Address, cfg.BS.TelemetryPort)
 }
 
 func IsSimulated() bool {

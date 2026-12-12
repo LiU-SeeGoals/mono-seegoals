@@ -77,6 +77,7 @@ static LOG_Module internal_log_mod;
 static KICKER_Settings settings = {.safe_discharge_wait_us = 25U, .chipper_discharge_wait_us = DISCHARGE_CHIP_PASS_US, .charge_target_adc = KICKER_ADC_CHARGE_VALUE, .kick_mps_target = 2.00f};
 static volatile KickerState kicker_state = KICKER_STATE_UNINITIALIZED;
 static volatile bool kick_request_pending = false;
+static volatile uint8_t kick_count = 0;
 static volatile bool recharge_automatically = false;
 static TIM_HandleTypeDef* htim_kicker_charge;
 static TIM_HandleTypeDef* htim_kicker_kick;     // One shot timer
@@ -275,6 +276,7 @@ void KICKER_KickStartSpeed(void)
     HAL_TIM_Base_Stop_IT(htim_kicker_charge);
 
     kicker_state = KICKER_STATE_KICKING;
+    kick_count++;
     HAL_GPIO_WritePin(discharge_port, discharge_pin, GPIO_PIN_RESET);
     __HAL_TIM_SET_AUTORELOAD(htim_kicker_kick, discharge_length);
     __HAL_TIM_SET_COUNTER(htim_kicker_kick, 0U);
@@ -388,6 +390,7 @@ void KICKER_SetKickOnIRBreak(bool value)
 
 bool KICKER_GetKickOnIRBreak(void) { return kick_request_pending; }
 KickerState KICKER_GetState(void) { return kicker_state; }
+uint8_t KICKER_GetKickCount(void) { return kick_count; }
 bool KICKER_IsKickQueued(void) { return kick_request_pending; }
 
 void KICKER_KickSafe()

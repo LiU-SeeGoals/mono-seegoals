@@ -1,12 +1,16 @@
 #include "com.h"
 
 /* Private includes */
+#include "kicker.h"
 #include "log.h"
 #include "main.h"
 #include "nav.h"
+#include "state_estimator.h"
+#include <math.h>
 #include <nrf24l01.h>
 #include <nrf_helper_defines.h>
 #include "robot_command.h"
+#include "robot_telemetry.h"
 #include <robot_action.pb-c.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -21,6 +25,9 @@
 
 /* Private functions declarations */
 static void parse_controller_packet(uint8_t* payload, uint8_t len);
+static void load_telemetry(void);
+static uint8_t kicker_state_to_telemetry(KickerState state);
+static int16_t to_milli(float value);
 static char* ping_ack_to_string(uint8_t ack);
 
 /* Private variables */
@@ -29,6 +36,8 @@ static int nRFon = 0;
 static volatile uint8_t ping_ack;
 volatile uint8_t last_rec_id = 0xff;
 volatile uint32_t last_rec_time = 0;
+static uint8_t robot_id = 255;
+static volatile uint8_t last_action_type = 0xff;
 
 /*
  * Public functions implementations
@@ -60,7 +69,8 @@ void COM_RF_Init()
 {
     NRF_Reset();
 
-    uint8_t address[5] = ROBOT_ADDR(COM_Get_ID());
+    robot_id = COM_Get_ID();
+    uint8_t address[5] = ROBOT_ADDR(robot_id);
     NRF_WriteRegister(NRF_REG_RX_ADDR_P0, address, 5);
 
     // Channel 2.400 + 0.107 GHz
@@ -69,8 +79,7 @@ void COM_RF_Init()
     // No retransmissions
     NRF_WriteRegisterByte(NRF_REG_SETUP_RETR, 0x00);
 
-    // No auto-acknowledgement
-    NRF_WriteRegisterByte(NRF_REG_EN_AA, 0x00);
+    NRF_WriteRegisterByte(NRF_REG_EN_AA, 0x01);
 
     // Channel rf 2525
     // 125
@@ -79,10 +88,15 @@ void COM_RF_Init()
 
     // Dynamic data length
     NRF_WriteRegisterByte(NRF_REG_DYNPD, 0x01);
-    NRF_WriteRegisterByte(NRF_REG_FEATURE, 0x04);
+    NRF_WriteRegisterByte(NRF_REG_FEATURE, 0x06);
+
+    NRF_SetRegisterBit(NRF_REG_CONFIG, CONFIG_MASK_TX_DS);
+    NRF_SetRegisterBit(NRF_REG_CONFIG, CONFIG_MASK_MAX_RT);
 
     // Enter RX mode
     NRF_EnterMode(NRF_MODE_RX);
+
+    load_telemetry();
 
     LOG_DEBUG("Initialized RF...\r\n");
 }
@@ -133,6 +147,7 @@ void COM_RF_Receive(uint8_t pipe)
     last_rec_time = HAL_GetTick();
 
     parse_controller_packet(payload, len);
+    load_telemetry();
 
     HAL_GPIO_WritePin(LED_YELLOW_GPIO_Port, LED_YELLOW_Pin, GPIO_PIN_RESET);
     NRF_SendCommand(NRF_CMD_FLUSH_RX);
@@ -273,7 +288,82 @@ static void parse_controller_packet(uint8_t* payload, uint8_t len)
         return;
     }
 
+    last_action_type = cmd.action_type;
     NAV_HandleCommand(&cmd);
+}
+
+static void load_telemetry(void)
+{
+    if (NRF_ReadRegisterByte(NRF_REG_FIFO_STATUS) & FIFO_STATUS_MASK_TX_FULL) {
+        return;
+    }
+
+    uint8_t flags = 0;
+    if (NAV_IsMovementEnabled()) {
+        flags |= TELEMETRY_FLAG_MOVEMENT_ENABLED;
+    }
+    if (STATE_is_calibrated() == 1) {
+        flags |= TELEMETRY_FLAG_IMU_CALIBRATED;
+    }
+    if (NAV_IsDribblerRunning()) {
+        flags |= TELEMETRY_FLAG_DRIBBLER_ON;
+    }
+    if (KICKER_GetKickOnIRBreak()) {
+        flags |= TELEMETRY_FLAG_IR_KICK_ON;
+    }
+
+    const RobotTelemetry telemetry = {
+        .robot_id = robot_id,
+        .kicker_state = kicker_state_to_telemetry(KICKER_GetState()),
+        .kick_count = KICKER_GetKickCount(),
+        .flags = flags,
+        .pos_x = to_milli(STATE_get_posx()),
+        .pos_y = to_milli(STATE_get_posy()),
+        .angle = to_milli(STATE_get_robot_angle()),
+        .vel_x = to_milli(STATE_get_vx()),
+        .vel_y = to_milli(STATE_get_vy()),
+        .angular_vel = to_milli(STATE_get_gyro_z()),
+        .last_action_type = last_action_type,
+    };
+
+    uint8_t buf[ROBOT_TELEMETRY_SIZE];
+    robot_telemetry_encode(&telemetry, buf);
+    NRF_WriteAckPayload(RF_CONTROLLER_PIPE, buf, ROBOT_TELEMETRY_SIZE);
+}
+
+static uint8_t kicker_state_to_telemetry(KickerState state)
+{
+    switch (state) {
+    case KICKER_STATE_IDLE:
+        return TELEMETRY_KICKER_IDLE;
+    case KICKER_STATE_CHARGING:
+        return TELEMETRY_KICKER_CHARGING;
+    case KICKER_STATE_CHARGED:
+        return TELEMETRY_KICKER_CHARGED;
+    case KICKER_STATE_ARMED:
+        return TELEMETRY_KICKER_ARMED;
+    case KICKER_STATE_KICKING:
+        return TELEMETRY_KICKER_KICKING;
+    case KICKER_STATE_FAULT:
+        return TELEMETRY_KICKER_FAULT;
+    default:
+        return TELEMETRY_KICKER_UNINITIALIZED;
+    }
+}
+
+static int16_t to_milli(float value)
+{
+    const float scaled = value * 1000.0f;
+    if (isnan(scaled)) {
+        return 0;
+    }
+    if (scaled > INT16_MAX) {
+        return INT16_MAX;
+    }
+    if (scaled < INT16_MIN) {
+        return INT16_MIN;
+    }
+    return (int16_t)scaled;
 }
 
 static char* ping_ack_to_string(uint8_t ack)

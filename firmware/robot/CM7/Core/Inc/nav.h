@@ -113,6 +113,10 @@ void NAV_DisableMovement();
  */
 void NAV_EnableMovement();
 
+bool NAV_IsMovementEnabled();
+
+bool NAV_IsDribblerRunning();
+
 /**
  * Inserts the robot velocity in robot coordiante frame from wheel speeds.
  *
