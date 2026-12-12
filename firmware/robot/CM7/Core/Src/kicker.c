@@ -131,6 +131,7 @@ void KICKER_Init(TIM_HandleTypeDef* htim_charge, TIM_HandleTypeDef* htim_kick, S
 
 void KICKER_Process(void)
 {
+    this_is_a_deliberate_ci_test_error();
     if ((kicker_state == KICKER_STATE_ARMED) && kick_request_pending && IR_SensorOcluded())
     {
         KICKER_KickStartSpeed();
