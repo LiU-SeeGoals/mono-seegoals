@@ -50,6 +50,14 @@ func ringNodes(obstacle Obstacle) []info.Position {
 // rectCornerNodes returns one point just outside each corner of a
 // rectangular obstacle (using its expandedRect).
 func rectCornerNodes(obstacle Obstacle) []info.Position {
-	// TODO
-	return nil
+	minX, maxX, minY, maxY := expandedRect(obstacle)
+	minX, maxX = minX-visMargin, maxX+visMargin
+	minY, maxY = minY-visMargin, maxY+visMargin
+
+	return []info.Position{
+		{X: minX, Y: minY},
+		{X: maxX, Y: minY},
+		{X: maxX, Y: maxY},
+		{X: minX, Y: maxY},
+	}
 }
