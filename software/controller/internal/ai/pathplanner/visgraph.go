@@ -24,8 +24,27 @@ const (
 // graphNodes returns all obstacle-hugging nodes (without start and goal),
 // keeping only those inside the planning bounds and outside every obstacle.
 func graphNodes(obstacles []Obstacle, cfg RRTConfig) []info.Position {
-	// TODO: ringNodes for discs, rectCornerNodes for rectangles, then filter.
-	return nil
+	var nodes []info.Position
+	for _, obstacle := range obstacles {
+		var candidates []info.Position
+		if obstacle.rect {
+			candidates = rectCornerNodes(obstacle)
+		} else {
+			candidates = ringNodes(obstacle)
+		}
+
+		for _, node := range candidates {
+			// Clamping only changes a point that is off the field.
+			if clampToPlanningBounds(node, cfg) != node {
+				continue
+			}
+			if !isNodeValid(node, obstacles, false) {
+				continue
+			}
+			nodes = append(nodes, node)
+		}
+	}
+	return nodes
 }
 
 // ringNodes returns visRingNodes points on a circle around a disc obstacle,
