@@ -91,7 +91,7 @@ func scenarioConfig(name string) runner.Config {
 	case "real-yellow", "yellow":
 		return runner.Match(false, info.Yellow)
 	case "script":
-		return runner.Script(sim, info.Blue, scripts.DriveSquare)
+		return runner.Script(sim, info.Blue, scripts.Pass)
 	default:
 		return runner.Match(sim, info.Yellow, info.Blue)
 	}
