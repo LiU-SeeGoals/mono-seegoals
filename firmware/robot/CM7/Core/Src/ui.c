@@ -355,7 +355,7 @@ void parse_key()
             KICKER_KickStartSpeed();
             break;
         case 'C': ;
-            LOG_UI("Chipper kick at %.2f m/s\r\n", (double)set->kick_mps_target);
+            LOG_UI("Chipper kick\r\n", (double)set->kick_mps_target);
             KICKER_QueueKick(KICKER_MODE_CHIPPER, set->kick_mps_target);
             KICKER_KickStartSpeed();
             break;

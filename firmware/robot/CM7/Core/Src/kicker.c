@@ -23,7 +23,6 @@
 
 #define KICKER_LOOKUP_MIN_SPEED_MPS 0.75f
 #define KICKER_LOOKUP_MAX_SPEED_MPS 6.27f
-#define KICKER_CHIPPER_INCREASE 50U
 
 #define KICKER_LOOKUP_SIZE (sizeof(kicker_speed_lookup) / sizeof(kicker_speed_lookup[0]))
 
