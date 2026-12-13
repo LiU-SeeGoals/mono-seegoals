@@ -77,7 +77,7 @@ static LOG_Module internal_log_mod;
 static KICKER_Settings settings = {.safe_discharge_wait_us = 25U, .chipper_discharge_wait_us = DISCHARGE_CHIP_PASS_US, .charge_target_adc = KICKER_ADC_CHARGE_VALUE, .kick_mps_target = 2.00f};
 static volatile KickerState kicker_state = KICKER_STATE_UNINITIALIZED;
 static volatile bool kick_request_pending = false;
-static volatile bool recharge_automatically = false;
+static volatile bool recharge_automatically = true;
 static TIM_HandleTypeDef* htim_kicker_charge;
 static TIM_HandleTypeDef* htim_kicker_kick;     // One shot timer
 static SPI_HandleTypeDef* hspi5_kicker;
