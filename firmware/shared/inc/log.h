@@ -7,6 +7,8 @@
 #elif defined STM32H755xx
 #include "stm32h7xx_hal.h"
 #endif
+#include <stdbool.h>
+#include <stddef.h>
 
 /* Public defines */
 #define LOG_BUFFER_SIZE 5
@@ -166,6 +168,17 @@ typedef struct {
 void LOG_Init(UART_HandleTypeDef* handle);
 void LOG_InitModule(LOG_Module* mod, const char* name, LOG_Level min_out_level, uint8_t muted);
 void LOG_Printf(LOG_Module* mod, LOG_Level level, const char* format, ...);
+
+/**
+ * Backend hooks with weak default implementations in log.c.
+ *
+ * LOG_IsContextAllowed: return false to drop messages logged from the
+ * current context (default: always allowed).
+ * LOG_BackendWrite: write a formatted message to the UART backend
+ * (default: blocking HAL_UART_Transmit).
+ */
+bool LOG_IsContextAllowed(void);
+void LOG_BackendWrite(UART_HandleTypeDef* handle, const char* msg, size_t len);
 void LOG_PrintLogBuffer(int start, int end);
 void LOG_ToggleMuteAll();
 LOG_Module** LOG_GetModules(int* len);

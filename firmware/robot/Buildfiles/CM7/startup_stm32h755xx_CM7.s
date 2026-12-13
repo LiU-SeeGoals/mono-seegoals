@@ -137,11 +137,14 @@ g_pfnVectors:
   .word  0
   .word  0
   .word  0
-  .word  SVC_Handler
+  /* SVC, PendSV and SysTick belong to FreeRTOS (see CM7/Core/Inc/FreeRTOSConfig.h).
+     They are routed here instead of through the CubeMX generated handlers in
+     stm32h7xx_it.c, so regenerating code from robot.ioc cannot break the kernel. */
+  .word  vPortSVCHandler
   .word  DebugMon_Handler
   .word  0
-  .word  PendSV_Handler
-  .word  SysTick_Handler
+  .word  xPortPendSVHandler
+  .word  RTOS_SysTick_Handler
 
   /* External Interrupts */
   .word     WWDG_IRQHandler                   /* Window WatchDog Interrupt ( wwdg1_it, wwdg2_it) */

@@ -60,10 +60,25 @@ void LOG_InitModule(LOG_Module* mod, const char* name, LOG_Level min_out_level, 
     modules_pointer++;
 }
 
+/*
+ * Default backend hooks. A target can override them with its own (non-weak)
+ * definitions, e.g. the robot's non-blocking RTOS log sink.
+ */
+__attribute__((weak)) bool LOG_IsContextAllowed(void) { return true; }
+
+__attribute__((weak)) void LOG_BackendWrite(UART_HandleTypeDef* handle, const char* msg, size_t len)
+{
+    HAL_UART_Transmit(handle, (uint8_t*)msg, len, HAL_MAX_DELAY);
+}
+
 void LOG_Printf(LOG_Module* mod, LOG_Level msg_level, const char* format, ...)
 {
     if (msg_level >= mod->min_output_level && !mod->muted) {
         if (msg_level != LOG_LEVEL_UI && mute_all_logging) {
+            return;
+        }
+
+        if (!LOG_IsContextAllowed()) {
             return;
         }
 
@@ -106,7 +121,7 @@ void LOG_Printf(LOG_Module* mod, LOG_Level msg_level, const char* format, ...)
 
         // Log to UART
         if ((msg_level >= backends[BACKEND_UART].min_output_level && !backends[BACKEND_UART].muted) && (msg_level != LOG_LEVEL_BUFFER)) {
-            HAL_UART_Transmit(huart, (uint8_t*)msg_buffer, strlen(msg_buffer), HAL_MAX_DELAY);
+            LOG_BackendWrite(huart, msg_buffer, strlen(msg_buffer));
         }
 
         // Log to buffer

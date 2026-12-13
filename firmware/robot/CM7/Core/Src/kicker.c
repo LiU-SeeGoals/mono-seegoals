@@ -1,7 +1,25 @@
 #include "kicker.h"
 
+/*
+ * Concurrency
+ *
+ * The kicker state machine is owned by the kicker task (KICKER_Task), which
+ * runs every KICKER_TASK_PERIOD_MS: it runs the charge loop, fires queued
+ * kicks on IR break and finishes kicks. Other tasks (motion, UI) call the
+ * public functions below, which all take the recursive kicker_lock.
+ *
+ * Two ISRs touch the kicker, and neither takes the lock:
+ *  - TIM3 (NVIC priority 2, hard real-time): KICKER_KickPulseEndISR() ends
+ *    the discharge pulse and raises kick_pulse_done.
+ *  - SPI5 (priority 6): the ADC transfer callbacks store the reading and
+ *    raise kicker_adc_ready / kicker_spi_error.
+ */
+
 /* Private includes */
+#include "FreeRTOS.h"
 #include "common.h"
+#include "semphr.h"
+#include "task.h"
 #include "log.h"
 #include "stm32h7xx_hal_adc.h"
 #include "stm32h7xx_hal_def.h"
@@ -25,6 +43,21 @@
 #define KICKER_LOOKUP_MAX_SPEED_MPS 6.27f
 
 #define KICKER_LOOKUP_SIZE (sizeof(kicker_speed_lookup) / sizeof(kicker_speed_lookup[0]))
+
+#define KICKER_TASK_PERIOD_MS 1
+
+#define KICKER_LOCK()                                              \
+    do {                                                           \
+        if (kicker_lock != NULL) {                                 \
+            (void)xSemaphoreTakeRecursive(kicker_lock, portMAX_DELAY); \
+        }                                                          \
+    } while (0)
+#define KICKER_UNLOCK()                               \
+    do {                                              \
+        if (kicker_lock != NULL) {                    \
+            (void)xSemaphoreGiveRecursive(kicker_lock); \
+        }                                             \
+    } while (0)
 
 typedef struct
 {
@@ -78,8 +111,11 @@ static KICKER_Settings settings = {.safe_discharge_wait_us = 25U, .chipper_disch
 static volatile KickerState kicker_state = KICKER_STATE_UNINITIALIZED;
 static volatile bool kick_request_pending = false;
 static volatile bool recharge_automatically = false;
-static TIM_HandleTypeDef* htim_kicker_charge;
+static volatile bool kick_pulse_done = false;
+static volatile bool kicker_spi_error = false;
 static TIM_HandleTypeDef* htim_kicker_kick;     // One shot timer
+static StaticSemaphore_t kicker_lock_buffer;
+static SemaphoreHandle_t kicker_lock = NULL;
 static SPI_HandleTypeDef* hspi5_kicker;
 static volatile KickerMode kickerMode = KICKER_MODE_STRAIGHT;
 
@@ -104,14 +140,16 @@ const uint32_t ir_threshold = 2000;
  */
 float KICKER_ADC_To_Voltage_Complex(uint16_t adc);
 float KICKER_ADC_To_Voltage_Simple(uint16_t adc);
+static void charge_step(void);
+static void finish_kick(void);
 
 /*
  * Public functions implementations
  */
-void KICKER_Init(TIM_HandleTypeDef* htim_charge, TIM_HandleTypeDef* htim_kick, SPI_HandleTypeDef* hspi5, ADC_HandleTypeDef* adc)
+void KICKER_Init(TIM_HandleTypeDef* htim_kick, SPI_HandleTypeDef* hspi5, ADC_HandleTypeDef* adc)
 {
     LOG_InitModule(&internal_log_mod, "KICKER", LOG_LEVEL_INFO, 0);
-    htim_kicker_charge = htim_charge;
+    kicker_lock = xSemaphoreCreateRecursiveMutexStatic(&kicker_lock_buffer);
     htim_kicker_kick = htim_kick;
     hspi5_kicker = hspi5;
     ir_adc = adc;
@@ -121,60 +159,89 @@ void KICKER_Init(TIM_HandleTypeDef* htim_charge, TIM_HandleTypeDef* htim_kick, S
     kicker_adc_value = 0;
     kicker_state = KICKER_STATE_IDLE;
     kick_request_pending = false;
+    kick_pulse_done = false;
+    kicker_spi_error = false;
 
     // CS actie low start at high
     HAL_GPIO_WritePin(KICKER_CS_GPIO_Port, KICKER_CS_Pin, GPIO_PIN_SET);
 
     htim_kicker_kick->Instance->EGR = TIM_EGR_UG;
-    htim_kicker_charge->Instance->EGR = TIM_EGR_UG;
+}
+
+void KICKER_Task(void* arg)
+{
+    (void)arg;
+    TickType_t last_wake = xTaskGetTickCount();
+
+    for (;;) {
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(KICKER_TASK_PERIOD_MS));
+
+        KICKER_LOCK();
+        if (kick_pulse_done) {
+            kick_pulse_done = false;
+            finish_kick();
+        }
+        if (kicker_spi_error) {
+            kicker_spi_error = false;
+            LOG_ERROR("Kicker board SPI transfer failed\r\n");
+        }
+        if (kicker_state == KICKER_STATE_CHARGING) {
+            charge_step();
+        }
+        KICKER_Process();
+        KICKER_UNLOCK();
+    }
 }
 
 void KICKER_Process(void)
 {
+    KICKER_LOCK();
     if ((kicker_state == KICKER_STATE_ARMED) && kick_request_pending && IR_SensorOcluded())
     {
         KICKER_KickStartSpeed();
     }
+    KICKER_UNLOCK();
 }
 
 void KICKER_ChargeStart(void)
 {
+    KICKER_LOCK();
     if ((kicker_state == KICKER_STATE_UNINITIALIZED) ||
         (kicker_state == KICKER_STATE_KICKING) ||
         (kicker_state == KICKER_STATE_FAULT))
     {
         LOG_DEBUG("Cannot start charging in state %u\r\n", (unsigned)kicker_state);
+        KICKER_UNLOCK();
         return;
     }
     if ((kicker_state == KICKER_STATE_CHARGING) ||
         (kicker_state == KICKER_STATE_CHARGED) ||
         (kicker_state == KICKER_STATE_ARMED))
     {
+        KICKER_UNLOCK();
         return;
     }
 
     LOG_INFO("Charging start\r\n");
 
+    // The charge loop itself runs in charge_step(), called by the kicker task every ms
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_SET);
     kicker_state = KICKER_STATE_CHARGING;
-    if (HAL_TIM_Base_Start_IT(htim_kicker_charge) != HAL_OK)
-    {
-        KICKER_ChargeStopForced(-2);
-        return;
-    }
     // Start getting ADC
     if (KICKER_StartVoltageMeasurement() < 0)
     {
         KICKER_ChargeStopForced(-1);
     }
+    KICKER_UNLOCK();
 }
 
-void KICKER_ChargeStop(void)
+/*
+ * One iteration of the charge loop: stop charging once the capacitor voltage
+ * reaches the target, otherwise keep a voltage measurement going.
+ * Called by the kicker task with the lock held, while charging.
+ */
+static void charge_step(void)
 {
-    if (kicker_state != KICKER_STATE_CHARGING)
-    {
-        return;
-    }
 
     uint16_t current_charge_adc = 0U;
     if (!KICKER_TryGetADC(&current_charge_adc))
@@ -200,7 +267,6 @@ void KICKER_ChargeStop(void)
     }
 
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_RESET);
-    HAL_TIM_Base_Stop_IT(htim_kicker_charge);
     kicker_state = kick_request_pending ? KICKER_STATE_ARMED : KICKER_STATE_CHARGED;
     LOG_INFO("Charging complete: ADC=%u, voltage=%.2f V\r\n",
              (unsigned)current_charge_adc,
@@ -209,20 +275,23 @@ void KICKER_ChargeStop(void)
 
 void KICKER_ChargeStopForced(int status)
 {
+    KICKER_LOCK();
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_RESET);
-    HAL_TIM_Base_Stop_IT(htim_kicker_charge);
     kicker_state = KICKER_STATE_FAULT;
     kick_request_pending = false;
     LOG_ERROR("Charging aborted, status=%d\r\n", status);
+    KICKER_UNLOCK();
 }
 
 bool KICKER_QueueKick(KickerMode mode, float speed_mps)
 {
+    KICKER_LOCK();
     if (((mode != KICKER_MODE_STRAIGHT) && (mode != KICKER_MODE_CHIPPER)) ||
         (kicker_state == KICKER_STATE_UNINITIALIZED) ||
         (kicker_state == KICKER_STATE_KICKING) ||
         (kicker_state == KICKER_STATE_FAULT))
     {
+        KICKER_UNLOCK();
         return false;
     }
 
@@ -234,23 +303,28 @@ bool KICKER_QueueKick(KickerMode mode, float speed_mps)
     {
         kicker_state = KICKER_STATE_ARMED;
     }
+    KICKER_UNLOCK();
     return true;
 }
 
 void KICKER_CancelQueuedKick(void)
 {
+    KICKER_LOCK();
     kick_request_pending = false;
     if (kicker_state == KICKER_STATE_ARMED)
     {
         kicker_state = KICKER_STATE_CHARGED;
     }
+    KICKER_UNLOCK();
 }
 
 void KICKER_KickStartSpeed(void)
 {
+    KICKER_LOCK();
     if ((kicker_state != KICKER_STATE_ARMED) || !kick_request_pending)
     {
         LOG_DEBUG("Kick rejected: kicker is not armed\r\n");
+        KICKER_UNLOCK();
         return;
     }
 
@@ -272,8 +346,8 @@ void KICKER_KickStartSpeed(void)
     }
 
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_RESET);
-    HAL_TIM_Base_Stop_IT(htim_kicker_charge);
 
+    kick_pulse_done = false;
     kicker_state = KICKER_STATE_KICKING;
     HAL_GPIO_WritePin(discharge_port, discharge_pin, GPIO_PIN_RESET);
     __HAL_TIM_SET_AUTORELOAD(htim_kicker_kick, discharge_length);
@@ -288,13 +362,25 @@ void KICKER_KickStartSpeed(void)
         kick_request_pending = false;
         LOG_ERROR("Failed to start kick timeout timer\r\n");
     }
+    KICKER_UNLOCK();
 }
 
-void KICKER_KickStop(void)
+/*
+ * TIM3 update interrupt (NVIC priority 2): ends the discharge pulse.
+ * Hard real-time, so no kernel calls and no logging here. The kicker task
+ * sees kick_pulse_done and finishes the kick in finish_kick().
+ */
+void KICKER_KickPulseEndISR(void)
 {
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(KICKER_DISCHARGE1_GPIO_Port, KICKER_DISCHARGE1_Pin, GPIO_PIN_SET);
     HAL_TIM_Base_Stop_IT(htim_kicker_kick);
+    kick_pulse_done = true;
+}
+
+/* Called by the kicker task with the lock held, after the discharge pulse ended */
+static void finish_kick(void)
+{
     LOG_INFO("Kicking stop\r\n");
     if (kicker_state != KICKER_STATE_KICKING)
     {
@@ -362,20 +448,25 @@ bool IR_SensorOcluded()
 
 void KICKER_SetKickerMode(KickerMode mode)
 {
+    KICKER_LOCK();
     if ((mode == KICKER_MODE_STRAIGHT) || (mode == KICKER_MODE_CHIPPER))
     {
         kickerMode = mode;
     }
+    KICKER_UNLOCK();
 }
 
 void KICKER_SetSpeedTarget(float speed_mps)
 {
+    KICKER_LOCK();
     kick_mps_target = speed_mps;
     settings.kick_mps_target = speed_mps;
+    KICKER_UNLOCK();
 }
 
 void KICKER_SetKickOnIRBreak(bool value)
 {
+    KICKER_LOCK();
     if (value)
     {
         (void)KICKER_QueueKick(kickerMode, kick_mps_target);
@@ -384,6 +475,7 @@ void KICKER_SetKickOnIRBreak(bool value)
     {
         KICKER_CancelQueuedKick();
     }
+    KICKER_UNLOCK();
 }
 
 bool KICKER_GetKickOnIRBreak(void) { return kick_request_pending; }
@@ -392,18 +484,22 @@ bool KICKER_IsKickQueued(void) { return kick_request_pending; }
 
 void KICKER_KickSafe()
 {
+    KICKER_LOCK();
     if ((kicker_state == KICKER_STATE_CHARGING) || (kicker_state == KICKER_STATE_KICKING))
     {
+        KICKER_UNLOCK();
         return;
     }
     // Kicks on low
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_RESET);
     COMMON_Wait(settings.safe_discharge_wait_us);
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_SET);
+    KICKER_UNLOCK();
 }
 
 KICKER_Settings* KICKER_GetSettings() { return &settings; }
 
+/* Called with the kicker lock held */
 int KICKER_StartVoltageMeasurement(void)
 {
     if (kicker_spi_busy)
@@ -453,7 +549,6 @@ void KICKER_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
     {
         return;
     }
-    LOG_DEBUG("Got an ADC\r\n");
 
     // SPI done release the pin
     HAL_GPIO_WritePin(KICKER_CS_GPIO_Port, KICKER_CS_Pin, GPIO_PIN_SET);
@@ -473,8 +568,9 @@ void KICKER_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
     {
         return;
     }
-    LOG_ERROR("FUCK\r\n");
 
+    // Logged by the kicker task, logging is not allowed in ISRs
+    kicker_spi_error = true;
 
     HAL_GPIO_WritePin(KICKER_CS_GPIO_Port, KICKER_CS_Pin, GPIO_PIN_SET);
     kicker_spi_busy = false;
@@ -494,17 +590,11 @@ bool KICKER_TryGetADC(uint16_t *adc)
         return false;
     }
 
-    // Getting the adc value has to be atomic (No chaging the value while we try to get it)
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-
+    // Getting the adc value has to be atomic with respect to the SPI5 ISR
+    taskENTER_CRITICAL();
     *adc = kicker_adc_value;
     kicker_adc_ready = false;
-
-    if (primask == 0U)
-    {
-        __enable_irq();
-    }
+    taskEXIT_CRITICAL();
 
     return true;
 }

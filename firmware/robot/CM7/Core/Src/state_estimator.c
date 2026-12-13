@@ -16,11 +16,11 @@ static LOG_Module internal_log_mod;
 
 FusionEKF fusionEKF;
 
-void release_ekf_lock() { fusionEKF.ekf_lock = FREE; }
-
-void set_ekf_lock() { fusionEKF.ekf_lock = LOCKED; }
-
-uint8_t get_ekf_lock() { return fusionEKF.ekf_lock; }
+/*
+ * The EKF is owned by the motion task: both the inertial prediction and the
+ * vision update (from radio commands, applied in NAV_HandleCommand) run there,
+ * so no locking is needed.
+ */
 
 // clang-format off
 const float32_t A_f32[16] =
@@ -257,7 +257,6 @@ void STATE_Init()
     LagElementPT1Init(&fusionEKF.lagAccel[0], 1.0f, 0.01, STATE_DELTA_T);
     LagElementPT1Init(&fusionEKF.lagAccel[1], 1.0f, 0.01, STATE_DELTA_T);
 
-    fusionEKF.ekf_lock = 0;
     fusionEKF.bias.is_calibrated = -1;
     /*LagElementPT1Init(&fusionEKF.dribbler.lagCurrent, 1.0f, 0.005f, STATE_DELTA_T);*/
 }
@@ -417,10 +416,8 @@ void STATE_FusionEKFVisionUpdate(float posx, float posy, float posw)
         memcpy(fusionEKF.ekf.x.pData, pos, sizeof(float) * 3);
     } else {
         // Move vision data to ekf measurement vector and do the measurement update
-        set_ekf_lock();
         memcpy(fusionEKF.ekf.z.pData, pos, sizeof(float) * 3);
         EKFUpdate(&fusionEKF.ekf);
-        release_ekf_lock();
     }
 }
 
@@ -456,9 +453,6 @@ void STATE_FusionEKFIntertialUpdate(IMU_AccelVec3 acc, IMU_GyroVec3 gyr)
     // TODO: Add odometry
 
     // INERTIAL NAVIGATION SYSTEM (INS)
-    if (get_ekf_lock() == LOCKED) {
-        return;
-    }
     memcpy(fusionEKF.ekf.u.pData, gyrAcc, sizeof(float) * 3);
     EKFPredict(&fusionEKF.ekf);
 }

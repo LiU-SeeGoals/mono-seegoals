@@ -61,4 +61,13 @@ void COM_RF_Send(uint8_t* msg, uint8_t length);
  */
 uint8_t COM_Get_ID();
 
+/** Radio task body, see app_rtos.h. */
+void COM_RadioTask(void* arg);
+/** EXTI callbacks: wake the radio task. */
+void COM_NRF_IRQFromISR(void);
+void COM_RequestPrintInfoFromISR(void);
+/** Ask the radio task to print nRF status / reset the nRF (from other tasks). */
+void COM_RequestPrintInfo(void);
+void COM_RequestReset(void);
+
 #endif /* COM_H */

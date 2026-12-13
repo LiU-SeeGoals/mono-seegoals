@@ -41,7 +41,30 @@ void NAV_Init(TIM_HandleTypeDef* motor_tick_itr,
               TIM_HandleTypeDef* pwm15_htim);
 
 /**
+ * Motor task body (500 Hz, woken by TIM7). Runs the wheel PI loops.
+ */
+void NAV_MotorTask(void* arg);
+/**
+ * Motion task body (1 kHz, woken by TIM12). Applies radio commands, runs the
+ * EKF and the position/velocity controller.
+ */
+void NAV_MotionTask(void* arg);
+/**
+ * Queue a command from the basestation for the motion task. Called by the radio task.
+ */
+void NAV_PostCommand(const RobotCommand* cmd);
+/**
+ * Ask the motion task to stop (movement off, dribbler off, queued kick
+ * cancelled) because the basestation link was lost.
+ */
+void NAV_RequestLinkLostStop(void);
+/**
+ * Number of motion cycles that skipped the EKF prediction because an IMU read failed.
+ */
+uint32_t NAV_GetImuSkippedUpdates(void);
+/**
  * Updates the encoder count, and motor control for all four motors.
+ * Runs in the motor task.
  */
 void NAV_update_motor_state();
 

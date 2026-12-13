@@ -1,6 +1,19 @@
 #include "ui.h"
 
+/*
+ * Concurrency
+ *
+ * The USART3 RX interrupt only pushes the received byte into rx_stream; the
+ * UI task (UI_Task) reads it and runs the menu. Actions on state owned by
+ * other tasks go through their public, thread-safe APIs (NAV_*, KICKER_*,
+ * COM_Request*).
+ */
+
 /* Private includes */
+#include "FreeRTOS.h"
+#include "app_rtos.h"
+#include "stream_buffer.h"
+#include "task.h"
 #include "com.h"
 #include "common.h"
 #include "kicker.h"
@@ -17,6 +30,7 @@
 #define KEY_CTRL_C 0x3
 #define KEY_ESC 0x1b
 #define KEY_BACKSPACE 0x7f
+#define RX_STREAM_SIZE 64
 
 /* Private enums/structs */
 typedef struct {
@@ -57,7 +71,7 @@ typedef enum
  * global commands.
  */
 //!@{
-CommandInfo default_commands[4] = {{'R', "F"}, {'K', "icker"}, {'L', "ogs"}, {'M', "otors"}};
+CommandInfo default_commands[5] = {{'R', "F"}, {'K', "icker"}, {'L', "ogs"}, {'M', "otors"}, {'T', "asks"}};
 
 CommandInfo kicker_commands[8] = {
     {'T', "oggle automatic charging"},
@@ -174,7 +188,11 @@ StructInfo states[8] = {
 static UART_HandleTypeDef* huart;
 static state current_state = state_default;
 static int current_command = -1;
-static uint8_t key;
+static uint8_t key;     // Key being handled by the UI task
+static uint8_t rx_byte; // Written by the UART RX interrupt
+static StaticStreamBuffer_t rx_stream_buffer;
+static uint8_t rx_stream_storage[RX_STREAM_SIZE + 1];
+static StreamBufferHandle_t rx_stream = NULL;
 static uint8_t reading_to_buffer = 0;
 static uint8_t memory; // remember things between states
 static uint8_t rx_buffer[RX_BUFFER_LEN];
@@ -189,6 +207,7 @@ void read_to_buffer();
 void finished_reading_to_buffer();
 void stop_reading_to_buffer();
 void parse_key();
+static void handle_key(void);
 
 /*
  * Public functions implementations
@@ -197,12 +216,48 @@ void parse_key();
 void UI_Init(UART_HandleTypeDef* handle)
 {
     huart = handle;
-    HAL_UART_Receive_IT(huart, &key, 1);
+    rx_stream = xStreamBufferCreateStatic(RX_STREAM_SIZE, 1, rx_stream_storage, &rx_stream_buffer);
+    HAL_UART_Receive_IT(huart, &rx_byte, 1);
     LOG_InitModule(&internal_log_mod, "UI", LOG_LEVEL_UI, 0);
     print_help();
 }
 
-void UI_RxCallback()
+void UI_Task(void* arg)
+{
+    (void)arg;
+    for (;;) {
+        if (xStreamBufferReceive(rx_stream, &key, 1, portMAX_DELAY) == 1) {
+            handle_key();
+        }
+    }
+}
+
+/* USART3 RX complete interrupt: hand the byte to the UI task and listen for the next one */
+void UI_RxCallback(UART_HandleTypeDef* handle)
+{
+    if (handle != huart) {
+        return;
+    }
+    BaseType_t woken = pdFALSE;
+    if (rx_stream != NULL) {
+        (void)xStreamBufferSendFromISR(rx_stream, &rx_byte, 1, &woken);
+    }
+    HAL_UART_Receive_IT(huart, &rx_byte, 1);
+    portYIELD_FROM_ISR(woken);
+}
+
+/* USART3 error interrupt: the HAL aborts reception on errors (e.g. overrun), so restart it */
+void UI_ErrorCallback(UART_HandleTypeDef* handle)
+{
+    if (handle != huart) {
+        return;
+    }
+    if (huart->RxState == HAL_UART_STATE_READY) {
+        HAL_UART_Receive_IT(huart, &rx_byte, 1);
+    }
+}
+
+static void handle_key(void)
 {
     if (reading_to_buffer) {
         read_to_buffer();
@@ -223,8 +278,6 @@ void UI_RxCallback()
             parse_key();
         }
     }
-
-    HAL_UART_Receive_IT(huart, &key, 1);
 }
 
 /*
@@ -324,6 +377,11 @@ void parse_key()
             break;
         case 'M': // Motors
             current_state = state_motors;
+            print_help();
+            break;
+        case 'T': // Tasks
+            APP_PrintStats();
+            LOG_UI("Motion cycles without IMU update: %lu\r\n", (unsigned long)NAV_GetImuSkippedUpdates());
             print_help();
             break;
         default:
@@ -451,11 +509,11 @@ void parse_key()
         switch (key) {
         case 'S': // Status
         {
-            COM_RF_PrintInfo();
+            COM_RequestPrintInfo();
         } break;
         case 'R': // Reset
         {
-            COM_RF_Reset();
+            COM_RequestReset();
         } break;
         }
     } else if (current_state == state_motors) {

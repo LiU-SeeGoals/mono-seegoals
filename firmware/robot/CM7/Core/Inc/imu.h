@@ -5,6 +5,7 @@
 #include "arm_math.h"
 #include "stm32h7xx_hal.h"
 #include <HLindgren_LSM6DSL.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Public types */
@@ -71,5 +72,9 @@ IMU_GyroVec3 IMU_read_gyro_dps();
  * Output pretty complete IMU data to the log.
  */
 void IMU_test();
+/** True if the last register read (e.g. in IMU_read_gyro_radps) succeeded. */
+bool IMU_LastReadOk(void);
+/** Number of failed register reads since boot. */
+uint32_t IMU_GetFailedReads(void);
 
 #endif /* INC_H */

@@ -64,6 +64,8 @@ void TIM5_IRQHandler(void);
 void TIM7_IRQHandler(void);
 void SPI5_IRQHandler(void);
 void SPI6_IRQHandler(void);
+void I2C4_EV_IRQHandler(void);
+void I2C4_ER_IRQHandler(void);
 /* USER CODE BEGIN EFP */
 int* ITR_GetMotorTicks(void);
 void ITR_Init(void);
