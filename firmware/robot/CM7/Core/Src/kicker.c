@@ -149,6 +149,7 @@ void KICKER_ChargeStart(void)
         LOG_DEBUG("Cannot start charging in state %u\r\n", (unsigned)kicker_state);
         return;
     }
+
     if ((kicker_state == KICKER_STATE_CHARGING) ||
         (kicker_state == KICKER_STATE_CHARGED) ||
         (kicker_state == KICKER_STATE_ARMED))
@@ -156,16 +157,28 @@ void KICKER_ChargeStart(void)
         return;
     }
 
+    // Never carry an unfinished measurement into a new charging cycle.
+    if (kicker_spi_busy ||
+        HAL_SPI_GetState(hspi5_kicker) != HAL_SPI_STATE_READY)
+    {
+        KICKER_ChargeStopForced(-4);
+        return;
+    }
+
+    // Discard measurements from previous charging cycles.
+    kicker_adc_ready = false;
+
     LOG_INFO("Charging start\r\n");
 
     HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_SET);
     kicker_state = KICKER_STATE_CHARGING;
+
     if (HAL_TIM_Base_Start_IT(htim_kicker_charge) != HAL_OK)
     {
         KICKER_ChargeStopForced(-2);
         return;
     }
-    // Start getting ADC
+
     if (KICKER_StartVoltageMeasurement() < 0)
     {
         KICKER_ChargeStopForced(-1);
@@ -514,8 +527,12 @@ void KICKER_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 
     raw_adc &= 0x0FFF;
 
-    kicker_adc_value = raw_adc;
-    kicker_adc_ready = true;
+    if (kicker_state == KICKER_STATE_CHARGING)
+    {
+        kicker_adc_value = raw_adc;
+        kicker_adc_ready = true;
+    }
+
     kicker_spi_busy = false;
 }
 
@@ -525,11 +542,16 @@ void KICKER_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
     {
         return;
     }
-    LOG_ERROR("FUCK\r\n");
-
 
     HAL_GPIO_WritePin(KICKER_CS_GPIO_Port, KICKER_CS_Pin, GPIO_PIN_SET);
+
     kicker_spi_busy = false;
+    kicker_adc_ready = false;
+
+    if (kicker_state == KICKER_STATE_CHARGING)
+    {
+        KICKER_ChargeStopForced(-3);
+    }
 }
 
 bool KICKER_TryGetADC(uint16_t *adc)
