@@ -56,6 +56,21 @@ func PredictedBallPos(gi *info.GameInfo, lookaheadSec float64) info.Position {
 	return ballPos
 }
 
+const interceptRobotSpeed = 1.0 // m/s, sim limit (SIM_MAX_LINEAR_MPS); tune for real robots
+
+// InterceptBallPos returns where the robot should meet the ball: the first
+// point on its friction-slowed path the robot reaches in time. A still or
+// untracked ball is returned where it is.
+func InterceptBallPos(gi *info.GameInfo, robotPos info.Position) info.Position {
+	fresh, ok := gi.State.GetTrackedBall().GetFreshBallState(gi.Now(), trackedBallMaxAge)
+	if ok && fresh.Velocity.Norm2d() >= minRollingBallSpeed {
+		p, _ := info.BallInterceptPoint(robotPos, fresh.Position, fresh.Velocity, interceptRobotSpeed)
+		return p
+	}
+	ballPos, _ := gi.State.GetBall().GetEstimatedPosition()
+	return ballPos
+}
+
 func kickerStandoffDist(margin float64) float64 {
 	return info.Center2DribblerDist + info.BallRadius + margin
 }
