@@ -26,6 +26,9 @@
 
 #define KICKER_LOOKUP_SIZE (sizeof(kicker_speed_lookup) / sizeof(kicker_speed_lookup[0]))
 
+#define KICKER_SAFE_DISCHARGE_PULSES 40
+#define KICKER_SAFE_DISCHARGE_INTERVAL_MS 40
+
 typedef struct
 {
     float speed_mps;
@@ -400,6 +403,55 @@ void KICKER_KickSafe()
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_RESET);
     COMMON_Wait(settings.safe_discharge_wait_us);
     HAL_GPIO_WritePin(KICKER_DISCHARGE2_GPIO_Port, KICKER_DISCHARGE2_Pin, GPIO_PIN_SET);
+}
+
+/*
+ * Sounds the buzzer warning, then empties the capacitors with short pulses
+ * on the straight kicker. Blocking, takes about 1.5 s for the warning plus
+ * KICKER_SAFE_DISCHARGE_PULSES * KICKER_SAFE_DISCHARGE_INTERVAL_MS ms.
+ * Don't call from an interrupt.
+ */
+void KICKER_SafeDischarge(void)
+{
+    COMMON_buzzer_warning_with_delay();
+
+    for (int i = 0; i < KICKER_SAFE_DISCHARGE_PULSES; i++)
+    {
+        if (i % 20 == 0)
+        {
+            LOG_INFO("Discharging %d of %d\r\n", i, KICKER_SAFE_DISCHARGE_PULSES - 1);
+        }
+
+        KICKER_KickSafe();
+        HAL_Delay(KICKER_SAFE_DISCHARGE_INTERVAL_MS);
+    }
+}
+
+/*
+ * Stops charging, cancels any queued kick and turns off automatic recharging.
+ * A kick that is already firing is left to finish.
+ */
+void KICKER_Disarm(void)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+
+    recharge_automatically = false;
+    kick_request_pending = false;
+
+    if ((kicker_state == KICKER_STATE_CHARGING) ||
+        (kicker_state == KICKER_STATE_CHARGED) ||
+        (kicker_state == KICKER_STATE_ARMED))
+    {
+        HAL_GPIO_WritePin(KICKER_CHARGE_GPIO_Port, KICKER_CHARGE_Pin, GPIO_PIN_RESET);
+        HAL_TIM_Base_Stop_IT(htim_kicker_charge);
+        kicker_state = KICKER_STATE_IDLE;
+    }
+
+    if (primask == 0U)
+    {
+        __enable_irq();
+    }
 }
 
 KICKER_Settings* KICKER_GetSettings() { return &settings; }

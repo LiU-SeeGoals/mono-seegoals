@@ -42,6 +42,8 @@ void KICKER_CancelQueuedKick(void);
 void KICKER_KickStop(void);
 void KICKER_KickStartSpeed(void);
 void KICKER_KickSafe(void);
+void KICKER_SafeDischarge(void);
+void KICKER_Disarm(void);
 void KICKER_SetKickerMode(KickerMode mode);
 void KICKER_SetSpeedTarget(float speed_mps);
 void KICKER_SetKickOnIRBreak(bool value);
