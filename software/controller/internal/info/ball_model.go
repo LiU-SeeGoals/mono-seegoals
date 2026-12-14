@@ -1,5 +1,7 @@
 package info
 
+import "math"
+
 // BallRollingDecel is the assumed deceleration of a rolling ball in m/s².
 const BallRollingDecel = 0.4
 
@@ -28,4 +30,29 @@ func PredictBallPosition(pos, vel Position, t float64) Position {
 	pos.X += vel.X / speed * dist
 	pos.Y += vel.Y / speed * dist
 	return pos
+}
+
+const (
+	interceptStep    = 0.05 // s between checked points on the ball's path
+	interceptHorizon = 3.0  // s, how far ahead we look
+)
+
+// BallInterceptPoint returns the first point on the ball's path that a robot
+// at robotPos, driving straight at robotSpeed (m/s), reaches no later than
+// the ball, and the time in seconds until they meet there. If the robot is
+// never in time within interceptHorizon, it returns where the ball stops.
+func BallInterceptPoint(robotPos, ballPos, ballVel Position, robotSpeed float64) (Position, float64) {
+	steps := int(interceptHorizon / interceptStep)
+	for i := 0; i <= steps; i++ {
+		t := float64(i) * interceptStep // multiply, not t += step, so no rounding drift
+		p := PredictBallPosition(ballPos, ballVel, t)
+		robotTime := robotPos.Dist2d(p) / 1000 / robotSpeed // mm → m, then m ÷ m/s = s
+		if robotTime <= t {
+			return p, t // robot gets here first (or at the same time)
+		}
+	}
+
+	// Too slow everywhere: go to where the ball comes to rest.
+	stop := PredictBallPosition(ballPos, ballVel, math.Inf(1))
+	return stop, robotPos.Dist2d(stop) / 1000 / robotSpeed
 }

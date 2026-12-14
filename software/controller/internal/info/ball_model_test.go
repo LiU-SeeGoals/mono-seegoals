@@ -35,3 +35,46 @@ func TestPredictBallDiagonalKeepsDirection(t *testing.T) {
 	got := PredictBallPosition(Position{}, Position{X: 3, Y: 4}, 0.5)
 	checkPos(t, got, 2450*0.6, 2450*0.8)
 }
+
+func TestInterceptStillBall(t *testing.T) {
+	// Still ball 1 m away, robot 2 m/s → meet at the ball after 0.5 s.
+	p, at := BallInterceptPoint(Position{}, Position{X: 1000}, Position{}, 2)
+	checkPos(t, p, 1000, 0)
+	if math.Abs(at-0.5) > 1e-9 {
+		t.Errorf("time %.3f, want 0.5", at)
+	}
+}
+
+func TestInterceptBallComingTowardsRobot(t *testing.T) {
+	// Ball 2 m away rolling at us with 2 m/s, robot 2 m/s: meet in between,
+	// well before the 1 s a still ball would take.
+	p, at := BallInterceptPoint(Position{}, Position{X: 2000}, Position{X: -2}, 2)
+	if p.X <= 0 || p.X >= 2000 || p.Y != 0 {
+		t.Errorf("meeting point (%.1f, %.1f) not between robot and ball", p.X, p.Y)
+	}
+	if at >= 1 {
+		t.Errorf("time %.2f, want < 1 s", at)
+	}
+}
+
+func TestInterceptBallTooFastGoesToStopPoint(t *testing.T) {
+	// 1.5 m/s stops after 3.75 s at 100 + 1.5²/(2·0.4) m = 2912.5 mm.
+	// A 0.5 m/s robot never catches it in time, so it goes to the stop point.
+	p, at := BallInterceptPoint(Position{}, Position{X: 100}, Position{X: 1.5}, 0.5)
+	checkPos(t, p, 2912.5, 0)
+	if math.Abs(at-5.825) > 1e-9 {
+		t.Errorf("time %.3f, want 5.825", at)
+	}
+}
+
+func TestInterceptBallPassingSideways(t *testing.T) {
+	// Ball 1 m to the side, rolling along x: cut it off ahead, not chase behind.
+	ball := Position{Y: 1000}
+	p, at := BallInterceptPoint(Position{}, ball, Position{X: 1}, 2)
+	if p.X <= ball.X || p.Y != 1000 {
+		t.Errorf("meeting point (%.1f, %.1f), want ahead of the ball on y=1000", p.X, p.Y)
+	}
+	if robotTime := (&Position{}).Dist2d(p) / 1000 / 2; robotTime > at {
+		t.Errorf("robot needs %.3f s but meets at %.3f s", robotTime, at)
+	}
+}
