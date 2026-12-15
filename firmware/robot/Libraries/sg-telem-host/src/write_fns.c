@@ -1,7 +1,7 @@
 #include <stdio.h>
 
 #include "write_fns.h"
-#include "moray.h"
+#include "sg-telem.h"
 
 /* Number of bytes in the block array*/
 /* TODO: link this to the other constant */
@@ -54,7 +54,7 @@ static block *blk_ptr = &blk1;
 
 /*#### Private functions ####*/
 
-moray_status flush_block() {
+sg_telem_status flush_block() {
   /* Memmory safety: In order for this function to work correctly old_blk and
    * switch_block have to be run before any more of the write functions can be
    * used. Because of this it's probably best if the entire fuction is run in a
@@ -89,7 +89,7 @@ moray_status flush_block() {
     uint32_t i;
     uint8_t bytes[4];
   } crc;
-  crc.i = moray_calc_crc32(old_blk->array, old_blk->cursor);
+  crc.i = sg_telem_calc_crc32(old_blk->array, old_blk->cursor);
 
   old_blk->array[old_blk->cursor] = crc.bytes[0];
   old_blk->array[old_blk->cursor + 1] = crc.bytes[1];
@@ -102,17 +102,17 @@ moray_status flush_block() {
   old_blk->cursor += 1;
 
   /* Send old_blk */
-  moray_transmit(old_blk->array, old_blk->cursor);
+  sg_telem_transmit(old_blk->array, old_blk->cursor);
 
 
   /* If the pointer is still the same we don't have any availible blocks and
    * have to wait until we do.
    */
   if (blk_ptr == old_blk) {
-    return MORAY_NO_BLOCKS_AVAILIBLE;
+    return SG_TELEM_NO_BLOCKS_AVAILIBLE;
   }
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 }
 
 /** Resets the cursor and unlocks the block */
@@ -137,7 +137,7 @@ void print_block() {
   printf("\n]\n");
 }
 
-moray_status _moray_write_event_header(uint32_t timestamp, uint16_t id,
+sg_telem_status _sg_telem_write_event_header(uint32_t timestamp, uint16_t id,
                                        uint32_t size) {
   /* Bounds checking:
    * We don't want to over fill the array, this means leaving space for a 32-bit
@@ -145,8 +145,8 @@ moray_status _moray_write_event_header(uint32_t timestamp, uint16_t id,
    * current block and request a new one.
    */
   if ((BLOCK_SIZE - blk_ptr->cursor) < HEADER_SIZE + size + END_SIZE) {
-    moray_status result = flush_block();
-    if (result != MORAY_OK) {
+    sg_telem_status result = flush_block();
+    if (result != SG_TELEM_OK) {
       return result;
     }
   }
@@ -155,26 +155,26 @@ moray_status _moray_write_event_header(uint32_t timestamp, uint16_t id,
    * want to abort.
    */
   if (blk_ptr->locked == true) {
-    return MORAY_BLOCK_LOCKED;
+    return SG_TELEM_BLOCK_LOCKED;
   }
 
   /* Write timestamp */
-  _moray_write_uint32_t(timestamp);
+  _sg_telem_write_uint32_t(timestamp);
 
   /* Write id */
-  _moray_write_uint16_t(id);
+  _sg_telem_write_uint16_t(id);
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 }
 
-moray_status _moray_write_uint8_t(uint8_t value) {
+sg_telem_status _sg_telem_write_uint8_t(uint8_t value) {
   blk_ptr->array[blk_ptr->cursor] = value;
   blk_ptr->cursor += 1;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_uint16_t(uint16_t value) {
+sg_telem_status _sg_telem_write_uint16_t(uint16_t value) {
   union {
     uint16_t i;
     uint8_t bytes[2];
@@ -185,10 +185,10 @@ moray_status _moray_write_uint16_t(uint16_t value) {
   blk_ptr->array[blk_ptr->cursor + 1] = dest.bytes[1];
   blk_ptr->cursor += 2;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_uint32_t(uint32_t value) {
+sg_telem_status _sg_telem_write_uint32_t(uint32_t value) {
   union {
     uint32_t i;
     uint8_t bytes[4];
@@ -201,10 +201,10 @@ moray_status _moray_write_uint32_t(uint32_t value) {
   blk_ptr->array[blk_ptr->cursor + 3] = dest.bytes[3];
   blk_ptr->cursor += 4;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_uint64_t(uint64_t value) {
+sg_telem_status _sg_telem_write_uint64_t(uint64_t value) {
   union {
     uint64_t i;
     uint8_t bytes[8];
@@ -221,17 +221,17 @@ moray_status _moray_write_uint64_t(uint64_t value) {
   blk_ptr->array[blk_ptr->cursor + 7] = dest.bytes[7];
   blk_ptr->cursor += 8;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_int8_t(int8_t value) {
+sg_telem_status _sg_telem_write_int8_t(int8_t value) {
   blk_ptr->array[blk_ptr->cursor] = value;
   blk_ptr->cursor += 1;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_int16_t(int16_t value) {
+sg_telem_status _sg_telem_write_int16_t(int16_t value) {
   union {
     int16_t i;
     uint8_t bytes[2];
@@ -242,10 +242,10 @@ moray_status _moray_write_int16_t(int16_t value) {
   blk_ptr->array[blk_ptr->cursor + 1] = dest.bytes[1];
   blk_ptr->cursor += 2;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_int32_t(int32_t value) {
+sg_telem_status _sg_telem_write_int32_t(int32_t value) {
   union {
     int32_t i;
     uint8_t bytes[4];
@@ -258,10 +258,10 @@ moray_status _moray_write_int32_t(int32_t value) {
   blk_ptr->array[blk_ptr->cursor + 3] = dest.bytes[3];
   blk_ptr->cursor += 4;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_int64_t(int64_t value) {
+sg_telem_status _sg_telem_write_int64_t(int64_t value) {
   union {
     int64_t i;
     uint8_t bytes[8];
@@ -278,10 +278,10 @@ moray_status _moray_write_int64_t(int64_t value) {
   blk_ptr->array[blk_ptr->cursor + 7] = dest.bytes[7];
   blk_ptr->cursor += 8;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_float_t(float value) {
+sg_telem_status _sg_telem_write_float_t(float value) {
   union {
     float i;
     uint8_t bytes[4];
@@ -294,10 +294,10 @@ moray_status _moray_write_float_t(float value) {
   blk_ptr->array[blk_ptr->cursor + 3] = dest.bytes[3];
   blk_ptr->cursor += 4;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_double_t(double value) {
+sg_telem_status _sg_telem_write_double_t(double value) {
   union {
     double i;
     uint8_t bytes[8];
@@ -314,12 +314,12 @@ moray_status _moray_write_double_t(double value) {
   blk_ptr->array[blk_ptr->cursor + 7] = dest.bytes[7];
   blk_ptr->cursor += 8;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };
 
-moray_status _moray_write_bool(bool value) {
+sg_telem_status _sg_telem_write_bool(bool value) {
   blk_ptr->array[blk_ptr->cursor] = (uint8_t)value;
   blk_ptr->cursor += 1;
 
-  return MORAY_OK;
+  return SG_TELEM_OK;
 };

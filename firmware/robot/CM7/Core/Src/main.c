@@ -39,6 +39,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "sg-telem.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/

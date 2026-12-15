@@ -1,4 +1,4 @@
-#include "moray.h"
+#include "sg-telem.h"
 #include "write_fns.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -19,8 +19,8 @@
 // Max allowed payload length
 #define MAX_PAYLOAD_LENGTH (MAX_MESSAGE_LEN - FORMAT_OVERHEAD)
 
-uintptr_t get_start_prt() { return (uintptr_t)&__moray_start; }
-uintptr_t get_end_prt() { return (uintptr_t)&__moray_end; }
+uintptr_t get_start_prt() { return (uintptr_t)&__sg_telem_start; }
+uintptr_t get_end_prt() { return (uintptr_t)&__sg_telem_end; }
 
 /* Buffer for data transmited from the host. */
 static uint8_t tx_buffer[1500];
@@ -31,11 +31,11 @@ static uint8_t rx_buffer[1500];
 /* Indicates whether we are currently transmitting something */
 static bool transmitting = false;
 
-moray_status moray_compose_message(uint8_t msg_id, uint8_t* payload, uint16_t payload_len)
+sg_telem_status sg_telem_compose_message(uint8_t msg_id, uint8_t* payload, uint16_t payload_len)
 {
     // Check if payload can fit
     if (payload_len > MAX_PAYLOAD_LENGTH) {
-        return MORAY_PAYLOAD_TOO_LARGE;
+        return SG_TELEM_PAYLOAD_TOO_LARGE;
     }
 
     // Add STX
@@ -52,7 +52,7 @@ moray_status moray_compose_message(uint8_t msg_id, uint8_t* payload, uint16_t pa
     memcpy(tx_buffer + 4, payload, payload_len);
 
     // Calculate and add crc
-    uint32_t crc = moray_calc_crc32(tx_buffer, payload_len + 4);
+    uint32_t crc = sg_telem_calc_crc32(tx_buffer, payload_len + 4);
     tx_buffer[payload_len + 4] = crc & 0xFF;
     tx_buffer[payload_len + 4 + 1] = (crc & 0xFF00) >> 8;
     tx_buffer[payload_len + 4 + 2] = (crc & 0xFF0000) >> 16;
@@ -61,21 +61,21 @@ moray_status moray_compose_message(uint8_t msg_id, uint8_t* payload, uint16_t pa
     // Add ETX
     tx_buffer[payload_len + 8] = 0x03;
 
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
 
-moray_status moray_proto_initcomms(uint8_t robot_id, uint16_t* size)
+sg_telem_status sg_telem_proto_initcomms(uint8_t robot_id, uint16_t* size)
 {
     // Payload: | Protocol version (2B) | Robot ID (1B) |
     uint8_t payload[3] = {PROTO_VERSION, robot_id};
 
-    moray_compose_message(0x00, payload, 3);
+    sg_telem_compose_message(0x00, payload, 3);
     *size = FORMAT_OVERHEAD;
 
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
 
-moray_status moray_proto_field_ids(uint8_t index)
+sg_telem_status sg_telem_proto_field_ids(uint8_t index)
 {
     uintptr_t start = get_start_prt();
     uintptr_t end = get_end_prt();
@@ -109,15 +109,15 @@ moray_status moray_proto_field_ids(uint8_t index)
     // we don't have to do two memcpy:s
     memcpy(&payload_buffer[1], field_ids_ptr, write_length);
 
-    moray_status status = moray_compose_message(0x03, payload_buffer, write_length + 1);
-    if (status != MORAY_OK) {
+    sg_telem_status status = sg_telem_compose_message(0x03, payload_buffer, write_length + 1);
+    if (status != SG_TELEM_OK) {
         return status;
     }
 
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
 
-moray_status moray_send_field_ids()
+sg_telem_status sg_telem_send_field_ids()
 {
     uintptr_t start = get_start_prt();
     uintptr_t end = get_end_prt();
@@ -128,22 +128,22 @@ moray_status moray_send_field_ids()
 
     uint32_t i;
     for (i = 0; i < n_messages; i++) {
-        moray_status status = moray_proto_field_ids(i);
-        if (status != MORAY_OK) {
+        sg_telem_status status = sg_telem_proto_field_ids(i);
+        if (status != SG_TELEM_OK) {
             return status;
         }
 
         // TODO: handle sending the correct length
-        status = moray_transmit(tx_buffer, MAX_MESSAGE_LEN);
-        if (status != MORAY_OK) {
+        status = sg_telem_transmit(tx_buffer, MAX_MESSAGE_LEN);
+        if (status != SG_TELEM_OK) {
             return status;
         }
     }
 
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
 
-moray_status moray_handle_message(uint8_t* buf, uint32_t length, moray_message* return_message)
+sg_telem_status sg_telem_handle_message(uint8_t* buf, uint32_t length, sg_telem_message* return_message)
 {
     // Message format is:
     // | STX 0x02 | Msgid (1B) | len (2B) | payload (var) | crc (4B) | ETX (0x03) |
@@ -154,7 +154,7 @@ moray_status moray_handle_message(uint8_t* buf, uint32_t length, moray_message* 
         if (i == 1) {
             // We have looped through the entire message and not found any ETX
             // so it does not exist
-            return MORAY_NO_ETX;
+            return SG_TELEM_NO_ETX;
         }
 
         if (buf[i] == 0x03) {
@@ -166,82 +166,82 @@ moray_status moray_handle_message(uint8_t* buf, uint32_t length, moray_message* 
 
     // Check if message length is plausible
     if (length < FORMAT_OVERHEAD) {
-        return MORAY_MESSAGE_TOO_SHORT;
+        return SG_TELEM_MESSAGE_TOO_SHORT;
     }
     if (length > MAX_MESSAGE_LEN) {
-        return MORAY_MESSAGE_TOO_LONG;
+        return SG_TELEM_MESSAGE_TOO_LONG;
     }
 
     // Check STX
     if (buf[0] != 0x02) {
-        return MORAY_NO_STX;
+        return SG_TELEM_NO_STX;
     }
 
     // Check if payload length is correct
     uint16_t payload_len = (uint16_t)buf[2] | ((uint16_t)buf[3] << 8);
     if (payload_len != length - FORMAT_OVERHEAD) {
-        return MORAY_INCORECT_PAYLOAD_LENGTH;
+        return SG_TELEM_INCORECT_PAYLOAD_LENGTH;
     }
 
     // Check crc
     // length -5 too acount for crc and ETX at the end of the message
-    uint32_t calc_crc = moray_calc_crc32(buf, length - 5);
+    uint32_t calc_crc = sg_telem_calc_crc32(buf, length - 5);
     uint32_t crc = (uint32_t)buf[length - 5] | (uint32_t)buf[length - 4] << 8 | (uint32_t)buf[length - 3] << 16 | (uint32_t)buf[length - 2] << 24;
 
     if (crc != calc_crc) {
-        return MORAY_INCORECT_CRC;
+        return SG_TELEM_INCORECT_CRC;
     }
 
-    return_message->msg_id = (moray_msg_id)buf[1];
+    return_message->msg_id = (sg_telem_msg_id)buf[1];
     return_message->payload = &buf[4];
     return_message->length = length - FORMAT_OVERHEAD;
 
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
 
-moray_status moray_initialize_radio(uint8_t robot_id)
+sg_telem_status sg_telem_initialize_radio(uint8_t robot_id)
 {
     // If we are already transmitting we don't want to send another message.
     if (transmitting) {
-        return MORAY_ALREADY_TRANSMITTING;
+        return SG_TELEM_ALREADY_TRANSMITTING;
     }
     transmitting = true;
 
     uint16_t size;
     /* Send initcomms */
-    moray_status status = moray_proto_initcomms(robot_id, &size);
-    if (status != MORAY_OK) {
+    sg_telem_status status = sg_telem_proto_initcomms(robot_id, &size);
+    if (status != SG_TELEM_OK) {
         return status;
     }
 
-    status = moray_transmit(tx_buffer, size);
-    if (status != MORAY_OK) {
+    status = sg_telem_transmit(tx_buffer, size);
+    if (status != SG_TELEM_OK) {
         return status;
     }
 
     /* Read ack */
-    status = moray_receive(rx_buffer, FORMAT_OVERHEAD + 1);
-    if (status != MORAY_OK) {
+    status = sg_telem_receive(rx_buffer, FORMAT_OVERHEAD + 1);
+    if (status != SG_TELEM_OK) {
         return status;
     }
 
-    moray_message message;
-    status = moray_handle_message(rx_buffer, FORMAT_OVERHEAD + 1, &message);
-    if (status != MORAY_OK) {
+    sg_telem_message message;
+    status = sg_telem_handle_message(rx_buffer, FORMAT_OVERHEAD + 1, &message);
+    if (status != SG_TELEM_OK) {
         return status;
     }
 
     /* Send field identifiers */
-    status = moray_send_field_ids();
-    if (status != MORAY_OK) {
+    status = sg_telem_send_field_ids();
+    if (status != SG_TELEM_OK) {
         return status;
     }
 
     transmitting = false;
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
 
-moray_status moray_print_tx_buffer()
+sg_telem_status sg_telem_print_tx_buffer()
 {
     printf("tx_buffer = [ ");
     int i;
@@ -253,10 +253,10 @@ moray_status moray_print_tx_buffer()
     }
     printf("\n]\n");
 
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
 
-moray_status moray_print_field_ids()
+sg_telem_status sg_telem_print_field_ids()
 {
     uintptr_t start = get_start_prt();
     uintptr_t end = get_end_prt();
@@ -272,5 +272,5 @@ moray_status moray_print_field_ids()
     }
     printf("\n]\n");
 
-    return MORAY_OK;
+    return SG_TELEM_OK;
 }
