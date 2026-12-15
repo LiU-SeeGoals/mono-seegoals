@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/LiU-SeeGoals/controller/internal/info"
@@ -41,6 +42,25 @@ type ballPossessionTracker struct {
 	nearCandidate trackedBallOwner
 	nearSince     time.Time
 	farSince      time.Time
+	lastValid     trackedBallOwner // last owner that was not "nobody", for logging
+}
+
+// logTeamChange prints when the ball goes from one team to the other, even
+// via a loose ball in between. Logging only; it does not affect play.
+func (t *ballPossessionTracker) logTeamChange(owner trackedBallOwner, ourTeam info.Team) {
+	if !owner.valid {
+		return
+	}
+	prev := t.lastValid
+	t.lastValid = owner
+	if !prev.valid || prev.team == owner.team {
+		return
+	}
+	if prev.team == ourTeam {
+		fmt.Printf("%s POSSESSION_LOST: robot %d -> opponent %d\n", ourTeam, prev.id, owner.id)
+	} else {
+		fmt.Printf("%s POSSESSION_WON: opponent %d -> robot %d\n", ourTeam, prev.id, owner.id)
+	}
 }
 
 func observedBallOwner(gi *info.GameInfo) trackedBallOwner {
@@ -146,6 +166,9 @@ type offenseBallActorTracker struct {
 func (t *offenseBallActorTracker) switchTo(attackers map[info.ID]*roles.OffenseRole, next offenseBallActor) {
 	if t.current.same(next) {
 		return
+	}
+	if t.current.valid && next.valid && t.current.id != next.id {
+		fmt.Printf("BALL_ACTOR_HANDOFF: robot %d (%s) -> robot %d (%s)\n", t.current.id, t.current.kind, next.id, next.kind)
 	}
 	if t.current.valid {
 		if attacker, ok := attackers[t.current.id]; ok {

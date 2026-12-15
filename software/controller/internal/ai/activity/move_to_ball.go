@@ -36,7 +36,7 @@ func (m *MoveToBall) GetAction(gi *info.GameInfo) action.Action {
 		return NewStop(m.id).GetAction(gi)
 	}
 
-	ballPos := PredictedBallPos(gi, ballLookaheadSec)
+	ballPos := InterceptBallPos(gi, robotPos)
 	angleToBall := robotPos.AngleToPosition(ballPos)
 	headingErr := math.Abs(info.NormalizeAngleDelta(angleToBall, robotPos.Angle))
 	captureTarget := info.Position{

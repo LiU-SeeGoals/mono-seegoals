@@ -117,6 +117,7 @@ func (m *CombinedPlan) step() {
 	now := gi.Now()
 	m.frameMonitor.Observe(gi.VisionFrame())
 	possession := m.possessionTracker.update(gi, now)
+	m.possessionTracker.logTeamChange(possession.owner, m.team)
 	rawOwner := observedBallOwner(gi)
 	restrictedRobot, hasRestrictedRobot := m.ballTouchRestriction()
 
