@@ -2,8 +2,10 @@ package info
 
 import "math"
 
-// BallRollingDecel is the assumed deceleration of a rolling ball in m/s².
-const BallRollingDecel = 0.4
+// BallRollingDecel is the deceleration of a rolling ball in m/s².
+// 0.72 is measured in the ER-Force sim (roll distance v0²/2a, v0 0.5–2 m/s);
+// measure again on the real field.
+const BallRollingDecel = 0.72
 
 // PredictBallPosition returns where a ball at pos (mm) moving with vel (m/s)
 // is after t seconds. Friction slows it at BallRollingDecel until it stops.

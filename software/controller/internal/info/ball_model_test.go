@@ -18,22 +18,22 @@ func TestPredictBallStillBallStaysPut(t *testing.T) {
 }
 
 func TestPredictBallRollingSlowsDown(t *testing.T) {
-	// 2 m/s along x for 1 s: 2·1 − ½·0.4·1² = 1.8 m.
+	// 2 m/s along x for 1 s: 2·1 − ½·0.72·1² = 1.64 m.
 	got := PredictBallPosition(Position{}, Position{X: 2}, 1)
-	checkPos(t, got, 1800, 0)
+	checkPos(t, got, 1640, 0)
 }
 
 func TestPredictBallStopsAndStays(t *testing.T) {
-	// 0.4 m/s stops after 1 s, having rolled ½·0.4·1² = 0.2 m.
-	vel := Position{Y: -0.4}
-	checkPos(t, PredictBallPosition(Position{}, vel, 1), 0, -200)
-	checkPos(t, PredictBallPosition(Position{}, vel, 5), 0, -200)
+	// 0.72 m/s stops after 1 s, having rolled ½·0.72·1² = 0.36 m.
+	vel := Position{Y: -0.72}
+	checkPos(t, PredictBallPosition(Position{}, vel, 1), 0, -360)
+	checkPos(t, PredictBallPosition(Position{}, vel, 5), 0, -360)
 }
 
 func TestPredictBallDiagonalKeepsDirection(t *testing.T) {
-	// 3-4-5 triangle: speed 5 m/s, 0.5 s → 5·0.5 − ½·0.4·0.25 = 2.45 m.
+	// 3-4-5 triangle: speed 5 m/s, 0.5 s → 5·0.5 − ½·0.72·0.25 = 2.41 m.
 	got := PredictBallPosition(Position{}, Position{X: 3, Y: 4}, 0.5)
-	checkPos(t, got, 2450*0.6, 2450*0.8)
+	checkPos(t, got, 2410*0.6, 2410*0.8)
 }
 
 func TestInterceptStillBall(t *testing.T) {
@@ -58,12 +58,12 @@ func TestInterceptBallComingTowardsRobot(t *testing.T) {
 }
 
 func TestInterceptBallTooFastGoesToStopPoint(t *testing.T) {
-	// 1.5 m/s stops after 3.75 s at 100 + 1.5²/(2·0.4) m = 2912.5 mm.
+	// 1.5 m/s stops after 2.08 s at 100 + 1.5²/(2·0.72) m = 1662.5 mm.
 	// A 0.5 m/s robot never catches it in time, so it goes to the stop point.
 	p, at := BallInterceptPoint(Position{}, Position{X: 100}, Position{X: 1.5}, 0.5)
-	checkPos(t, p, 2912.5, 0)
-	if math.Abs(at-5.825) > 1e-9 {
-		t.Errorf("time %.3f, want 5.825", at)
+	checkPos(t, p, 1662.5, 0)
+	if math.Abs(at-3.325) > 1e-9 {
+		t.Errorf("time %.3f, want 3.325", at)
 	}
 }
 
