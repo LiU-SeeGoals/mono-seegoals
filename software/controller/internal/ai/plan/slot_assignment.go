@@ -12,6 +12,9 @@ import (
 const (
 	activeRobotTimeoutMillis = int64(1000)
 	lookaheadSec             = 0.5
+	// A new chaser must be this much closer (mm) to the predicted ball than
+	// the current one, so near-ties do not flip the job back and forth.
+	chaserSwitchMargin = 150.0
 )
 
 type roleAssignment struct {
@@ -171,7 +174,26 @@ func (m *CombinedPlan) chooseBallChaser(gi *info.GameInfo, candidates []info.ID,
 	if possessor != nil && possessor.GetTeam() == m.team && containsRobot(candidates, possessor.GetID()) {
 		return possessor.GetID()
 	}
-	return m.getRobotForBall(gi, candidates)
+
+	best := m.getRobotForBall(gi, candidates)
+	if m.roleManager == nil {
+		return best
+	}
+	current, ok := m.roleManager.idForSlotExcluding(tacticalSlotBallChaser, 0, false)
+	if !ok || current == best || !containsRobot(candidates, current) {
+		return best
+	}
+	// Hysteresis: keep the current chaser unless best is clearly closer.
+	target := activity.PredictedBallPos(gi, lookaheadSec)
+	currentPos, errCurrent := gi.State.GetRobotPosition(m.team, current)
+	bestPos, errBest := gi.State.GetRobotPosition(m.team, best)
+	if errCurrent != nil || errBest != nil {
+		return best
+	}
+	if bestPos.Dist2d(target) > currentPos.Dist2d(target)-chaserSwitchMargin {
+		return current
+	}
+	return best
 }
 
 func (m *CombinedPlan) chooseSupportShooter(gi *info.GameInfo, candidates []info.ID) info.ID {
