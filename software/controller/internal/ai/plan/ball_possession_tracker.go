@@ -168,7 +168,9 @@ func (t *offenseBallActorTracker) switchTo(attackers map[info.ID]*roles.OffenseR
 		return
 	}
 	if t.current.valid && next.valid && t.current.id != next.id {
-		fmt.Printf("BALL_ACTOR_HANDOFF: robot %d (%s) -> robot %d (%s)\n", t.current.id, t.current.kind, next.id, next.kind)
+		// Wall-clock time, so log analysis can find handoffs that flip back quickly.
+		fmt.Printf("%s BALL_ACTOR_HANDOFF: robot %d (%s) -> robot %d (%s)\n",
+			time.Now().Format("15:04:05.000"), t.current.id, t.current.kind, next.id, next.kind)
 	}
 	if t.current.valid {
 		if attacker, ok := attackers[t.current.id]; ok {
