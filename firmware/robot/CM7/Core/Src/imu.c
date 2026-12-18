@@ -12,9 +12,88 @@
 
 #include <HLindgren_LSM6DSL.h>
 
+#include "FreeRTOS.h"
+#include "app_rtos.h"
+#include "task.h"
+#include <stdbool.h>
+
+/*
+ * I2C transfers
+ *
+ * From a task, transfers run in interrupt mode: the calling task blocks on
+ * notification index APP_NOTIFY_IO until the I2C4 completion/error callback
+ * wakes it, or until IMU_I2C_TIMEOUT_TICKS pass. A stuck bus therefore costs
+ * at most one motion cycle instead of freezing the system for 500 ms.
+ * Before the scheduler runs, transfers fall back to blocking HAL calls.
+ *
+ * Only one task at a time may use the IMU (the init task during start-up,
+ * then the motion task).
+ */
+#define IMU_I2C_TIMEOUT_TICKS 2           /* 1-2 ms, a 6 byte read takes ~0.2 ms at 400 kHz */
+#define IMU_I2C_BLOCKING_TIMEOUT_MS 500
+
 /* Private variables */
 static LOG_Module internal_log_mod;
 static Lsm6dsl_Device_t imu_device_handle;
+static TaskHandle_t volatile io_waiter = NULL;
+static volatile bool io_error = false;
+static bool last_read_ok = true;
+static uint32_t failed_reads = 0;
+
+static bool transfer(I2C_HandleTypeDef* hi2c, bool read, uint16_t dev_addr, uint8_t mem_address, uint8_t* buf, uint8_t size)
+{
+    if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
+        HAL_StatusTypeDef status = read ? HAL_I2C_Mem_Read(hi2c, dev_addr, mem_address, I2C_MEMADD_SIZE_8BIT, buf, size, IMU_I2C_BLOCKING_TIMEOUT_MS)
+                                        : HAL_I2C_Mem_Write(hi2c, dev_addr, mem_address, I2C_MEMADD_SIZE_8BIT, buf, size, IMU_I2C_BLOCKING_TIMEOUT_MS);
+        return status == HAL_OK;
+    }
+
+    io_error = false;
+    io_waiter = xTaskGetCurrentTaskHandle();
+    (void)xTaskNotifyStateClearIndexed(NULL, APP_NOTIFY_IO);
+    (void)ulTaskNotifyValueClearIndexed(NULL, APP_NOTIFY_IO, UINT32_MAX);
+
+    HAL_StatusTypeDef status = read ? HAL_I2C_Mem_Read_IT(hi2c, dev_addr, mem_address, I2C_MEMADD_SIZE_8BIT, buf, size)
+                                    : HAL_I2C_Mem_Write_IT(hi2c, dev_addr, mem_address, I2C_MEMADD_SIZE_8BIT, buf, size);
+    if (status != HAL_OK) {
+        io_waiter = NULL;
+        return false;
+    }
+
+    if (ulTaskNotifyTakeIndexed(APP_NOTIFY_IO, pdTRUE, IMU_I2C_TIMEOUT_TICKS) == 0) {
+        // Timed out: the peripheral is stuck mid-transfer, reset it
+        io_waiter = NULL;
+        (void)HAL_I2C_DeInit(hi2c);
+        (void)HAL_I2C_Init(hi2c);
+        return false;
+    }
+
+    io_waiter = NULL;
+    return !io_error;
+}
+
+static void io_done_from_isr(I2C_HandleTypeDef* hi2c, bool error)
+{
+    if ((void*)hi2c != imu_device_handle.port_handle) {
+        return;
+    }
+    TaskHandle_t waiter = io_waiter;
+    if (waiter == NULL) {
+        return;
+    }
+    io_error = error;
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveIndexedFromISR(waiter, APP_NOTIFY_IO, &woken);
+    portYIELD_FROM_ISR(woken);
+}
+
+void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef* hi2c) { io_done_from_isr(hi2c, false); }
+void HAL_I2C_MemTxCpltCallback(I2C_HandleTypeDef* hi2c) { io_done_from_isr(hi2c, false); }
+void HAL_I2C_ErrorCallback(I2C_HandleTypeDef* hi2c) { io_done_from_isr(hi2c, true); }
+
+bool IMU_LastReadOk(void) { return last_read_ok; }
+
+uint32_t IMU_GetFailedReads(void) { return failed_reads; }
 
 /* HAL wrapper functions for driver LSM6DSL */
 
@@ -29,10 +108,10 @@ void lsm6dsl_i2c_master_read_mem(Lsm6dsl_I2cPortHandle_t* port_handle,
                                  uint8_t* inbuf,
                                  uint8_t size)
 {
+    last_read_ok = transfer(port_handle, true, device_address << 1, mem_address, inbuf, size);
 
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(port_handle, device_address << 1, mem_address, I2C_MEMADD_SIZE_8BIT, inbuf, size, 500);
-
-    if (status != HAL_OK) {
+    if (!last_read_ok) {
+        failed_reads++;
         LOG_DEBUG("Failed to read %u byte(s) from IMU register address 0x%X\r\n", size, mem_address);
 
     } else {
@@ -47,9 +126,7 @@ void lsm6dsl_i2c_master_write_mem(Lsm6dsl_I2cPortHandle_t* port_handle,
                                   uint8_t size)
 {
 
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Write(port_handle, device_address << 1, mem_address, I2C_MEMADD_SIZE_8BIT, outbuf, size, 500);
-
-    if (status != HAL_OK) {
+    if (!transfer(port_handle, false, device_address << 1, mem_address, outbuf, size)) {
         LOG_ERROR("Failed to write %u byte(s) to IMU register address 0x%X\r\n", size, mem_address);
 
     } else {

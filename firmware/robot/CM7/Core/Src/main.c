@@ -21,6 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "app_rtos.h"
 #include "com.h"
 #include "imu.h"
 #include "kicker.h"
@@ -117,22 +118,26 @@ static void I2C4_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-// Handle callbacks
+/*
+ * Interrupt callbacks. They only wake the task that owns the work (see
+ * app_rtos.h for the task layout). The NVIC priority of each source decides
+ * what it may do:
+ *  - TIM3 (priority 2) is hard real-time and must not call the kernel.
+ *  - Everything else here has priority >= 5 and may call ...FromISR APIs.
+ * Logging from ISRs is not supported (messages are dropped).
+ */
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-    __disable_irq();
     switch (GPIO_Pin) {
     case BTN_USER_Pin:
-        COM_RF_PrintInfo();
+        COM_RequestPrintInfoFromISR();
         break;
     case NRF_IRQ_Pin:
-        COM_RF_HandleIRQ();
+        COM_NRF_IRQFromISR();
         break;
     default:
-        LOG_WARNING("Unhandled interrupt on pin %d...\r\n", GPIO_Pin);
         break;
     }
-    __enable_irq();
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef* htim)
@@ -140,27 +145,28 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef* htim)
     /* USER CODE BEGIN Callback 0 */
 
     /* USER CODE END Callback 0 */
-    if (htim->Instance == TIM5) {
-        KICKER_ChargeStop();
-    }
-
     if (htim->Instance == TIM3) {
-        KICKER_KickStop();
+        // Hard real-time: end of the kick discharge pulse, no kernel calls
+        KICKER_KickPulseEndISR();
     }
     if (htim->Instance == TIM7) {
-        NAV_update_motor_state();
+        // 500 Hz: wake the motor task
+        APP_NotifyGiveFromISR(APP_TASK_MOTOR);
     }
-
     if (htim->Instance == TIM12) {
-        NAV_MovementUpdate();
+        // 1 kHz: wake the motion task
+        APP_NotifyGiveFromISR(APP_TASK_MOTION);
     }
+    // TIM5 is no longer used: the kicker charge loop runs in the kicker task
 
     /* USER CODE BEGIN Callback 1 */
 
     /* USER CODE END Callback 1 */
 }
 
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef* huart) { UI_RxCallback(); }
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef* huart) { UI_RxCallback(huart); }
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) { UI_ErrorCallback(huart); }
 
 void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 {
@@ -249,70 +255,15 @@ int main(void)
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
 
-    // Initialise modules
-    LOG_Init(&huart3);
-    LOG_InitModule(&internal_log_mod, "MAIN", LOG_LEVEL_INFO, 0);
-    if (COM_Get_ID() == 255) {
-        LOG_INFO("ID is unknown (%i, serial %li %li %li)\r\n", COM_Get_ID(), HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2());
-    } else {
-        LOG_INFO("ID is %i (serial %li %li %li)\r\n", COM_Get_ID(), HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2());
-    }
-    POS_Init();
-    NAV_Init(&htim7, &htim1, &htim15);
-    HAL_TIM_Base_Start_IT(&htim4);
-    MOTOR_Init(&htim1);
-    KICKER_Init(&htim5, &htim3, &hspi5, &hadc1);
-    IMU_Init(&hi2c4);
-    STATE_Init();
-    UI_Init(&huart3);
-    ITR_Init();
-    LOG_INFO("Discharging kicker\r\n");
-    const int DISCHARGE_AMNT = 40;
-    COMMON_buzzer_warning_with_delay();
+    // Everything from here on runs in FreeRTOS tasks: the init task runs
+    // MAIN_Startup() and then starts the application tasks (see app_rtos.h).
+    APP_RTOS_Start();
 
-    for (int i = 0; i < DISCHARGE_AMNT; i++)
-    {
-        if (i % 20 == 0)
-        {
-            LOG_INFO("Discharging %d of %d\r\n",i, DISCHARGE_AMNT - 1);
-        }
-
-        KICKER_KickSafe();
-        HAL_Delay(40);
-    }
-
-    STATE_calibrate_imu_gyr();
-    HAL_TIM_Base_Start_IT(&htim12);
-
-    COM_Init(&hspi1, &NRF_AVAILABLE);
-
-    if(NRF_AVAILABLE){
-        HAL_GPIO_WritePin(LED_GREEN_GPIO_Port, LED_GREEN_Pin, GPIO_PIN_SET);
-    }
-
-    HAL_GPIO_WritePin(LED_YELLOW_GPIO_Port, LED_YELLOW_Pin, GPIO_PIN_RESET);
-
-    LOG_INFO("Startup done\r\n");
-    COMMON_buzzer_done();
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-
-    uint32_t now = HAL_GetTick();
-    bool on = false;
-
-    NAV_StopDribbler();
-    if (KICKER_get_recharge_automatically())
-    {
-      LOG_INFO("Charging kicker\r\n");
-      KICKER_ChargeStart();
-    }
-    float out[3];
     while (1) {
-
-        KICKER_Process();
-
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -1286,6 +1237,67 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 
+/**
+ * Hardware start-up sequence. Runs in the init task, with the scheduler
+ * running, before the application tasks are created. Interrupts that wake a
+ * task (TIM7, TIM12, NRF EXTI) are ignored until that task exists.
+ */
+void MAIN_Startup(void)
+{
+    // Initialise modules
+    LOG_Init(&huart3);
+    LOG_InitModule(&internal_log_mod, "MAIN", LOG_LEVEL_INFO, 0);
+    if (COM_Get_ID() == 255) {
+        LOG_INFO("ID is unknown (%i, serial %li %li %li)\r\n", COM_Get_ID(), HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2());
+    } else {
+        LOG_INFO("ID is %i (serial %li %li %li)\r\n", COM_Get_ID(), HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2());
+    }
+    POS_Init();
+    NAV_Init(&htim7, &htim1, &htim15);
+    HAL_TIM_Base_Start_IT(&htim4);
+    MOTOR_Init(&htim1);
+    KICKER_Init(&htim3, &hspi5, &hadc1);
+    IMU_Init(&hi2c4);
+    STATE_Init();
+    UI_Init(&huart3);
+    ITR_Init();
+    LOG_INFO("Discharging kicker\r\n");
+    const int DISCHARGE_AMNT = 40;
+    COMMON_buzzer_warning_with_delay();
+
+    for (int i = 0; i < DISCHARGE_AMNT; i++)
+    {
+        if (i % 20 == 0)
+        {
+            LOG_INFO("Discharging %d of %d\r\n",i, DISCHARGE_AMNT - 1);
+        }
+
+        KICKER_KickSafe();
+        HAL_Delay(40);
+    }
+
+    STATE_calibrate_imu_gyr();
+    HAL_TIM_Base_Start_IT(&htim12);
+
+    COM_Init(&hspi1, &NRF_AVAILABLE);
+
+    if(NRF_AVAILABLE){
+        HAL_GPIO_WritePin(LED_GREEN_GPIO_Port, LED_GREEN_Pin, GPIO_PIN_SET);
+    }
+
+    HAL_GPIO_WritePin(LED_YELLOW_GPIO_Port, LED_YELLOW_Pin, GPIO_PIN_RESET);
+
+    LOG_INFO("Startup done\r\n");
+    COMMON_buzzer_done();
+
+    NAV_StopDribbler();
+    if (KICKER_get_recharge_automatically())
+    {
+      LOG_INFO("Charging kicker\r\n");
+      KICKER_ChargeStart();
+    }
+}
+
 /* USER CODE END 4 */
 
 /**
@@ -1295,9 +1307,9 @@ static void MX_GPIO_Init(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-    HAL_GPIO_WritePin(LED_RED_GPIO_Port, LED_RED_Pin, GPIO_PIN_SET);
     /* User can add his own implementation to report the HAL error return state */
     __disable_irq();
+    APP_SafeState();
     while (1) {
     }
   /* USER CODE END Error_Handler_Debug */

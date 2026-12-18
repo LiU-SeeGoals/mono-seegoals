@@ -36,6 +36,19 @@ make flash_cm7 -C build
 
 On Windows, maybe [this GUI](https://www.st.com/en/development-tools/stm32cubeprog.html) is more appropriate.
 
+# Firmware architecture (FreeRTOS)
+The CM7 core runs FreeRTOS (vendored in `Middlewares/Third_Party/FreeRTOS`, configured in `CM7/Core/Inc/FreeRTOSConfig.h`). The CM4 core is idle.
+
+The task layout, priorities and which task owns which state are documented at the top of `CM7/Core/Inc/app_rtos.h`. The rules in short:
+
+* Every piece of state has one owner task. Other tasks reach it through a queue, a mailbox or the module's lock (`NAV_*`, `KICKER_*` public functions are safe to call from any task).
+* ISRs only wake a task. The exceptions are the hard real-time ISRs at NVIC priority 0-4 (TIM4 encoder sampling, TIM3 kick pulse end), which must never call a FreeRTOS function.
+* Any ISR that calls a `...FromISR` function must have NVIC priority 5 or higher (numerically). Set priorities in `robot.ioc` and keep the generated code in sync.
+* Don't log from ISRs (messages are dropped). Logging is non-blocking: `LOG_*` copies into a buffer that the log task sends over UART.
+* The SVC, PendSV and SysTick vectors are routed to the kernel in `Buildfiles/CM7/startup_stm32h755xx_CM7.s`, so the handlers CubeMX generates in `stm32h7xx_it.c` are unused.
+
+In the serial UI, `T` prints free stack per task, the worst-case execution time and period of the motor and motion loops, and IMU and log error counters.
+
 # Documentation
 
 ## Sheets

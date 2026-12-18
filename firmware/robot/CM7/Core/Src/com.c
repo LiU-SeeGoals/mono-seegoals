@@ -1,6 +1,18 @@
 #include "com.h"
 
+/*
+ * Concurrency
+ *
+ * The nRF24L01 (SPI1) is owned by the radio task (COM_RadioTask). The EXTI
+ * ISR only sets notification bits; packets are read and decoded in the task
+ * and handed to the motion task with NAV_PostCommand(). Other tasks that need
+ * the radio (UI status/reset) ask the radio task with COM_Request*().
+ */
+
 /* Private includes */
+#include "FreeRTOS.h"
+#include "app_rtos.h"
+#include "task.h"
 #include "log.h"
 #include "main.h"
 #include "nav.h"
@@ -18,6 +30,16 @@
 #define ROBOT_ADDR(id) {1, 255, 255, id, 255}
 #define RF_CONTROLLER_PIPE 0
 
+/* Radio task notification bits */
+#define RADIO_EVT_NRF_IRQ (1U << 0)
+#define RADIO_EVT_PRINT_INFO (1U << 1)
+#define RADIO_EVT_RESET (1U << 2)
+
+/* How often the radio task checks the link when no packets arrive */
+#define RADIO_IDLE_PERIOD_MS 50
+/* Upper bound on packets handled per wake-up while the IRQ line stays low */
+#define RADIO_MAX_IRQ_LOOPS 8
+
 /* Private functions declarations */
 static void parse_controller_packet(uint8_t* payload, uint8_t len);
 static char* ping_ack_to_string(uint8_t ack);
@@ -28,6 +50,7 @@ static int nRFon = 0;
 static volatile uint8_t ping_ack;
 volatile uint8_t last_rec_id = 0xff;
 volatile uint32_t last_rec_time = 0;
+static bool link_up = false;
 
 /*
  * Public functions implementations
@@ -130,6 +153,7 @@ void COM_RF_Receive(uint8_t pipe)
     NRF_SetRegisterBit(NRF_REG_STATUS, STATUS_RX_DR);
 
     last_rec_time = HAL_GetTick();
+    last_rec_id = 0xff; // Re-arm the timeout message in COM_Update
 
     parse_controller_packet(payload, len);
 
@@ -195,10 +219,10 @@ void COM_RF_Reset()
 
 bool COM_Update()
 {
-    if (HAL_GetTick() - last_rec_time < COM_BASESTATION_TIMEOUT_MS) {
+    if (last_rec_time != 0 && HAL_GetTick() - last_rec_time < COM_BASESTATION_TIMEOUT_MS) {
         return true;
     }
-    if (last_rec_id != 0xfe) {
+    if (last_rec_time != 0 && last_rec_id != 0xfe) {
         last_rec_id = 0xfe;
         LOG_INFO("Basestation connection timed out\r\n");
     }
@@ -272,8 +296,62 @@ static void parse_controller_packet(uint8_t* payload, uint8_t len)
         return;
     }
 
-    NAV_HandleCommand(&cmd);
+    NAV_PostCommand(&cmd);
 }
+
+/*
+ * Radio task
+ */
+
+void COM_RadioTask(void* arg)
+{
+    (void)arg;
+
+    for (;;) {
+        uint32_t events = 0;
+        (void)xTaskNotifyWaitIndexed(APP_NOTIFY_EVENT, 0, UINT32_MAX, &events, pdMS_TO_TICKS(RADIO_IDLE_PERIOD_MS));
+
+        // The EXTI is edge triggered, so an edge that arrived before this task
+        // existed (or while it was busy) is caught by also polling the line.
+        bool irq_asserted = nRFon && HAL_GPIO_ReadPin(NRF_IRQ_GPIO_Port, NRF_IRQ_Pin) == GPIO_PIN_RESET;
+        if ((events & RADIO_EVT_NRF_IRQ) || irq_asserted) {
+            // Keep serving the IRQ while it is still asserted (low)
+            int loops = 0;
+            do {
+                COM_RF_HandleIRQ();
+            } while (nRFon && HAL_GPIO_ReadPin(NRF_IRQ_GPIO_Port, NRF_IRQ_Pin) == GPIO_PIN_RESET && ++loops < RADIO_MAX_IRQ_LOOPS);
+        }
+        if (events & RADIO_EVT_PRINT_INFO) {
+            COM_RF_PrintInfo();
+        }
+        if (events & RADIO_EVT_RESET) {
+            COM_RF_Reset();
+        }
+
+        // Link supervision: stop the robot once if packets stop arriving
+        bool have_link = COM_Update();
+        if (link_up && !have_link) {
+            NAV_RequestLinkLostStop();
+        }
+        link_up = have_link;
+    }
+}
+
+void COM_NRF_IRQFromISR(void) { APP_NotifyBitsFromISR(APP_TASK_RADIO, RADIO_EVT_NRF_IRQ); }
+
+void COM_RequestPrintInfoFromISR(void) { APP_NotifyBitsFromISR(APP_TASK_RADIO, RADIO_EVT_PRINT_INFO); }
+
+static void request(uint32_t bits)
+{
+    TaskHandle_t radio = APP_GetTask(APP_TASK_RADIO);
+    if (radio != NULL) {
+        (void)xTaskNotifyIndexed(radio, APP_NOTIFY_EVENT, bits, eSetBits);
+    }
+}
+
+void COM_RequestPrintInfo(void) { request(RADIO_EVT_PRINT_INFO); }
+
+void COM_RequestReset(void) { request(RADIO_EVT_RESET); }
 
 static char* ping_ack_to_string(uint8_t ack)
 {

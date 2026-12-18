@@ -111,19 +111,12 @@ typedef struct _EKF
     arm_matrix_instance_f32 tmp3;
 } EKF;
 
-typedef enum
-{
-    FREE,
-    LOCKED
-} EKF_LOCK;
-
 typedef struct _FusionEKF {
     // EKF state vector: [ px py pw]
     // input vector: [ gyr_w acc_x acc_y ]
     // measurement vector: [ px py pw ]
     EKF ekf;
     float ekfData[EKF_DATA_SIZE(3, 3, 3, 3)];
-    EKF_LOCK ekf_lock;
     /*float imu_dt;*/
 
     struct {

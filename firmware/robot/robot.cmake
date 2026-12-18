@@ -75,6 +75,22 @@ set(ROBOT_COMMON_LINK_OPTIONS
 
 
 file(GLOB_RECURSE ROBOT_CM7_SOURCES "robot/CM7/Core/Src/*.*")
+
+# FreeRTOS kernel (CM7 only). Configured by robot/CM7/Core/Inc/FreeRTOSConfig.h.
+set(FREERTOS_ROOT robot/Middlewares/Third_Party/FreeRTOS/Source)
+set(ROBOT_FREERTOS_SOURCES
+    ${FREERTOS_ROOT}/tasks.c
+    ${FREERTOS_ROOT}/queue.c
+    ${FREERTOS_ROOT}/list.c
+    ${FREERTOS_ROOT}/stream_buffer.c
+    ${FREERTOS_ROOT}/event_groups.c
+    ${FREERTOS_ROOT}/timers.c
+    ${FREERTOS_ROOT}/portable/GCC/ARM_CM4F/port.c
+)
+set(ROBOT_FREERTOS_INCLUDES
+    ${FREERTOS_ROOT}/include
+    ${FREERTOS_ROOT}/portable/GCC/ARM_CM4F
+)
 file(GLOB ROBOT_CM7_ASM_SOURCE "robot/Buildfiles/CM7/*.s")
 set(ROBOT_CM7_LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/robot/Buildfiles/CM7/stm32h755xx_flash_CM7.ld)
 
@@ -85,11 +101,12 @@ add_executable(robot_CM7.elf EXCLUDE_FROM_ALL
     ${ROBOT_LSM6DSL_SOURCE}
     ${ROBOT_SHARED_SOURCES}
     ${ROBOT_CM7_ASM_SOURCE}
+    ${ROBOT_FREERTOS_SOURCES}
     ${ROBOT_CM7_LINKER_SCRIPT}
 )
 
 target_compile_options(robot_CM7.elf PRIVATE ${ROBOT_COMMON_COMPILE_OPTIONS})
-target_include_directories(robot_CM7.elf PRIVATE robot/CM7/Core/Inc ${ROBOT_COMMON_INCLUDES})
+target_include_directories(robot_CM7.elf PRIVATE robot/CM7/Core/Inc ${ROBOT_COMMON_INCLUDES} ${ROBOT_FREERTOS_INCLUDES})
 target_compile_definitions(robot_CM7.elf PRIVATE CORE_CM7 ${ROBOT_COMMON_DEFINITIONS})
 target_link_options(robot_CM7.elf PRIVATE
     ${ROBOT_COMMON_LINK_OPTIONS}

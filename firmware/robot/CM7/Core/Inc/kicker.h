@@ -31,15 +31,16 @@ typedef enum
     KICKER_STATE_FAULT
 } KickerState;
 
-void KICKER_Init(TIM_HandleTypeDef *charge_timer, TIM_HandleTypeDef *kick_timer,
-                 SPI_HandleTypeDef *kicker_spi, ADC_HandleTypeDef *ir_adc);
+void KICKER_Init(TIM_HandleTypeDef *kick_timer, SPI_HandleTypeDef *kicker_spi, ADC_HandleTypeDef *ir_adc);
+/** Kicker task body, see app_rtos.h. Runs the charge loop and IR-triggered kicks. */
+void KICKER_Task(void *arg);
 void KICKER_Process(void);
 void KICKER_ChargeStart(void);
-void KICKER_ChargeStop(void);
 void KICKER_ChargeStopForced(int status);
 bool KICKER_QueueKick(KickerMode mode, float speed_mps);
 void KICKER_CancelQueuedKick(void);
-void KICKER_KickStop(void);
+/** TIM3 update ISR: ends the discharge pulse. Hard real-time, no kernel calls. */
+void KICKER_KickPulseEndISR(void);
 void KICKER_KickStartSpeed(void);
 void KICKER_KickSafe(void);
 void KICKER_SetKickerMode(KickerMode mode);
