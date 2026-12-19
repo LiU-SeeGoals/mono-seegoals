@@ -1,7 +1,6 @@
 #include "sg-telem.h"
 #include "write_fns.h"
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
 #define STX 0x02
@@ -88,15 +87,12 @@ sg_telem_status sg_telem_proto_field_ids(uint8_t index)
 
     if (MAX_FIELD_IDS_LEN * index > len) {
         // If we are trying to index out of bounds send nothing
-        printf("1\n");
         field_ids_ptr = (uint8_t*)get_start_prt();
         write_length = 0;
     } else if (MAX_FIELD_IDS_LEN * (index + 1) < len) {
-        printf("2\n");
         field_ids_ptr = (uint8_t*)(get_start_prt() + (MAX_FIELD_IDS_LEN * index));
         write_length = MAX_FIELD_IDS_LEN;
     } else {
-        printf("3\n");
         field_ids_ptr = (uint8_t*)(get_start_prt() + (MAX_FIELD_IDS_LEN * index));
         write_length = len - (MAX_FIELD_IDS_LEN * index);
     }
@@ -238,39 +234,5 @@ sg_telem_status sg_telem_initialize_radio(uint8_t robot_id)
     }
 
     transmitting = false;
-    return SG_TELEM_OK;
-}
-
-sg_telem_status sg_telem_print_tx_buffer()
-{
-    printf("tx_buffer = [ ");
-    int i;
-    for (i = 0; i < 64; i++) {
-        if ((i % 16) == 0) {
-            printf("\n  ");
-        }
-        printf("0x%02x, ", tx_buffer[i]);
-    }
-    printf("\n]\n");
-
-    return SG_TELEM_OK;
-}
-
-sg_telem_status sg_telem_print_field_ids()
-{
-    uintptr_t start = get_start_prt();
-    uintptr_t end = get_end_prt();
-    uint32_t len = (uint32_t)end - start;
-
-    printf("field_ids = [ ");
-    int i;
-    for (i = 0; i < len; i++) {
-        if ((i % 16) == 0) {
-            printf("\n  ");
-        }
-        printf("%02x, ", *(uint8_t*)(get_start_prt() + i));
-    }
-    printf("\n]\n");
-
     return SG_TELEM_OK;
 }

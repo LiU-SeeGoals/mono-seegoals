@@ -14,6 +14,7 @@ typedef enum sg_telem_status {
   SG_TELEM_NO_ETX,
   SG_TELEM_INCORECT_PAYLOAD_LENGTH,
   SG_TELEM_INCORECT_CRC,
+  SG_TELEM_TELEMETRY_NOT_ENABLED,
 } sg_telem_status;
 
 typedef enum sg_telem_msg_id {

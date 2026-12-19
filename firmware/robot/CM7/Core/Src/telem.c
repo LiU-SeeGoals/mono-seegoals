@@ -19,7 +19,7 @@ void TELEM_Init(SPI_HandleTypeDef* hspi, CRC_HandleTypeDef* hcrc, uint8_t robot_
 }
 
 /* Provides a hardware accelerated crc32 method */
-uint32_t sg_telem_calc_crc32(uint8_t *buf, size_t len) {
+uint32_t sg_telem_calc_crc32(uint8_t *buf, uint16_t len) {
     return HAL_CRC_Calculate(crc_handle, (uint32_t*)buf, len);
 }
 
